@@ -22,6 +22,6 @@ package game_pkg is
   -- (since it's premade anyways, so it'll always be the same), let me know
   -- if y'all are fine w/ this
 
-    constant SPRITE_SIZE : integer := 20; -- temp, unsure how this will look
+    constant SPRITE_SIZE : integer := 15; -- temp, unsure how this will look
 
 end package;
