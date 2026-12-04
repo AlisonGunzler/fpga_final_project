@@ -80,11 +80,11 @@ begin
 	signal flag_state: std_logic_vector(NUM_TILES-1 downto 0) := (others => '0'); -- game_state but for flagging
 
 	game_state(player_y * 42 + player_x) <= '1'; -- set block at player location to interacted with
-	block_types(player_y * 42 + player_x) <= Player;
+	
 	-- TODO more presetting, create arrays for levels, button debouncing
-
 	process(clk)
 	begin
+		block_types(player_y * 42 + player_x) <= Player;
 		if rising_edge(clk) then
 			if btn(0) = '1' then -- on/off button
 				-- TODO
@@ -253,71 +253,73 @@ begin
 		end if;
 	end process;
 
-    -- generating a frame of red, green, and blue values for each pixel in the frame based on the game state and player position
-    process(clk)
-		variable screen_idx_start : integer := START_CORNER;
-		variable screen_idx_end : integer := START_CORNER;
-		variable sprite_idx_start : integer := 0;
-		variable sprite_idx_end : integer := 0;
-		variable tile_x : integer := 0;
-		variable tile_y : integer := 0;
 
-    begin
-        if rising_edge(clk) then
-            -- set entire board to dark gray
-            for i in 0 to NUM_PIXELS-1 loop -- gray background
-                red(i*8+7 downto i*8) <= "01010101";
-				green(i*8+7 downto i*8) <= "01010101";
-				blue(i*8+7 downto i*8) <= "01010101";
-            end loop;
-            -- logic for generating frame
-            for i in 0 to NUM_TILES-1 loop
-                -- logic for setting red(i), green(i), blue(i) based on block_types(i) and game_state(i)
-				tile_x := i mod 42;
-				tile_y := i / 42;
+	-- disregard this bc its more efficient to do in vga.vhd
+    -- -- generating a frame of red, green, and blue values for each pixel in the frame based on the game state and player position
+    -- process(clk)
+	-- 	variable screen_idx_start : integer := START_CORNER;
+	-- 	variable screen_idx_end : integer := START_CORNER;
+	-- 	variable sprite_idx_start : integer := 0;
+	-- 	variable sprite_idx_end : integer := 0;
+	-- 	variable tile_x : integer := 0;
+	-- 	variable tile_y : integer := 0;
 
-				for j in 0 to SPRITE_SIZE-1 loop -- for each row in the sprite
-					-- TODO. reminder sprite array is 15*15*8-1 downto 0 and screen is 640*480*8-1 downto 0 
-					screen_idx_start := START_CORNER + (tile_x*SPRITE_SIZE + (tile_y*SPRITE_SIZE + j)*640)*8;
-					screen_idx_end   := screen_idx_start + SPRITE_SIZE*8 - 1;
+    -- begin
+    --     if rising_edge(clk) then
+    --         -- set entire board to dark gray
+    --         for i in 0 to NUM_PIXELS-1 loop -- gray background
+    --             red(i*8+7 downto i*8) <= "01010101";
+	-- 			green(i*8+7 downto i*8) <= "01010101";
+	-- 			blue(i*8+7 downto i*8) <= "01010101";
+    --         end loop;
+    --         -- logic for generating frame
+    --         for i in 0 to NUM_TILES-1 loop
+    --             -- logic for setting red(i), green(i), blue(i) based on block_types(i) and game_state(i)
+	-- 			tile_x := i mod 42;
+	-- 			tile_y := i / 42;
 
-					sprite_idx_start := j*SPRITE_SIZE*8;
-					sprite_idx_end   := sprite_idx_start + SPRITE_SIZE*8 - 1;
+	-- 			for j in 0 to SPRITE_SIZE-1 loop -- for each row in the sprite
+	-- 				-- TODO. reminder sprite array is 15*15*8-1 downto 0 and screen is 640*480*8-1 downto 0 
+	-- 				screen_idx_start := START_CORNER + (tile_x*SPRITE_SIZE + (tile_y*SPRITE_SIZE + j)*640)*8;
+	-- 				screen_idx_end   := screen_idx_start + SPRITE_SIZE*8 - 1;
 
-                    case(block_types(i)) is
-                        when Bomb =>
-                            red(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_RED(sprite_idx_end downto sprite_idx_start);
-							green(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_GREEN(sprite_idx_end downto sprite_idx_start);
-							blue(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_BLUE(sprite_idx_end downto sprite_idx_start);
-                        when Empty =>
-                            -- set red, green, blue for empty
-                        when Gold =>
-                            -- set red, green, blue for gold
-                        when Pickaxe =>
-                            -- set red, green, blue for pickaxe
-                        when TNT =>
-                            -- set red, green, blue for tnt
-                        when Monster =>
-                            -- set red, green, blue for monster
-                        when Door =>
-                            -- set red, green, blue for door
-                        when Tunnel =>
-                            -- set red, green, blue for tunnel
-                        when Unbreakable =>
-                            -- set red, green, blue for unbreakable
-                        when Boulder =>
-                            -- set red, green, blue for boulder
-                        when Lives =>
-                            -- set red, green, blue for lives
-                        when Shield =>
-                            -- set red, green, blue for shield
-                        when Key =>
-                            -- set red, green, blue for key
-                    end case;
-				end loop;
-            end loop;
-        end if;
-    end process;
+	-- 				sprite_idx_start := j*SPRITE_SIZE*8;
+	-- 				sprite_idx_end   := sprite_idx_start + SPRITE_SIZE*8 - 1;
+
+    --                 case(block_types(i)) is
+    --                     when Bomb =>
+    --                         red(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_RED(sprite_idx_end downto sprite_idx_start);
+	-- 						green(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_GREEN(sprite_idx_end downto sprite_idx_start);
+	-- 						blue(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_BLUE(sprite_idx_end downto sprite_idx_start);
+    --                     when Empty =>
+    --                         -- set red, green, blue for empty
+    --                     when Gold =>
+    --                         -- set red, green, blue for gold
+    --                     when Pickaxe =>
+    --                         -- set red, green, blue for pickaxe
+    --                     when TNT =>
+    --                         -- set red, green, blue for tnt
+    --                     when Monster =>
+    --                         -- set red, green, blue for monster
+    --                     when Door =>
+    --                         -- set red, green, blue for door
+    --                     when Tunnel =>
+    --                         -- set red, green, blue for tunnel
+    --                     when Unbreakable =>
+    --                         -- set red, green, blue for unbreakable
+    --                     when Boulder =>
+    --                         -- set red, green, blue for boulder
+    --                     when Lives =>
+    --                         -- set red, green, blue for lives
+    --                     when Shield =>
+    --                         -- set red, green, blue for shield
+    --                     when Key =>
+    --                         -- set red, green, blue for key
+    --                 end case;
+	-- 			end loop;
+    --         end loop;
+    --     end if;
+    -- end process;
 
 end architecture;
 
