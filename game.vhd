@@ -14,12 +14,13 @@ architecture arch of game is
 	type block_type is (Bomb, Empty, Gold, Pickaxe, TNT, Monster, Door, Tunnel, Unbreakable, Boulder, Lives, Shield, Key);
 	type block_array is array(260 downto 0) of block_type;
 	type state_type is (Menu, Game, Pause, GameOver);
+	type direction_type is (Up, Down, Left, Right);
 	signal game_state: std_logic_vector(260 downto 0) := (others => '0'); -- 9 by 29 blocks (1 or 0), whether a block has been interacted with
 	signal flag_state: std_logic_vector(260 downto 0) := (others => '0'); -- game_state but for flagging
 	signal block_types : block_array := (others => Empty); -- what type of block is at each location, default to empty
 	signal player_x: integer range 0 to 28 := 0; -- x location of player (29 total)
 	signal player_y: integer range 0 to 8 := 0; -- y location of player (9 total)
-	signal player_dir: integer range 0 to 3 := 0; -- udlr direction of player facing
+	signal player_dir: direction_type := Right; -- direction of player facing
 	signal tnt_count: integer range 0 to 10 := 0; -- inventory
 	signal shovel_count: integer range 0 to 10 := 0; -- inventory
 	signal lives_count: integer range 0 to 10 := 0; -- inventory
@@ -28,6 +29,7 @@ architecture arch of game is
 	signal pickaxe: signal := 0; -- if selected by button
 	signal shovel: signal := 0; -- if selected by button
 
+	-- created a function as this is used 4 times. Checks whether the block at a location can be moved into by the player. Returns true if the block is moveable, false otherwise.
 	function can_move(location : integer) return boolean is
 	begin
 		return (block_types(location) = Empty and game_state(location) = '1') or
@@ -54,7 +56,7 @@ begin
 		if btn(1) = '1' then -- menu button
 			-- TODO
 		if btn(2) = '1' then -- up button
-		    player_dir <= 0; -- up
+		    player_dir <= Up; 
 			if player_y > 0 then
 				
 				if can_move((player_y-1) * 29 + player_x) then
@@ -63,7 +65,7 @@ begin
 				end
 			end if;
 		if btn(3) = '1' then -- down button	
-			player_dir <= 2; -- down
+			player_dir <= Down; 
 			if player_y < 8 then
 				if can_move((player_y+1) * 29 + player_x) then
 					player_y <= player_y + 1;
@@ -71,7 +73,7 @@ begin
 				end if;
 			end if;
 		if btn(4) = '1' then -- left button
-			player_dir <= 3; -- left
+			player_dir <= Left; 
 			if player_x > 0 then
 				if can_move(player_y * 29 + (player_x-1)) then
 					player_x <= player_x - 1;
@@ -79,7 +81,7 @@ begin
 				end if;
 			end if;
 		if btn(5) = '1' then -- right button	
-			player_dir <= 1; -- right
+			player_dir <= Right; 
 			if player_x < 28 then
 				if can_move(player_y * 29 + (player_x+1)) then
 					player_x <= player_x + 1;
@@ -87,32 +89,33 @@ begin
 				end if;
 			end if;
 		if btn(6) = '1' then -- tnt button
-			tnt <= tnt + 1;
+			tnt_count <= tnt_count - 1;
+			tnt <= 1; -- set tnt to be used in the next clock cycle
 		if btn(7) = '1' then -- pickaxe button
-			pickaxe <= pickaxe + 1;
+			pickaxe <= 1; 
 		if btn(8) = '1' then -- shovel button	
-			shovel <= shovel + 1;
+			shovel_count <= shovel_count - 1;
+			shovel <= 1;
 		if btn(9) = '1' then -- flag button
 			case player_dir is
-				when 0 => -- up
+				when Up => 
 					if player_y > 0 then
 						flag_state((player_y-1) * 29 + player_x) <= '1';
 					end if;
-				when 1 => -- right
+				when Right => 
 					if player_x < 28 then
 						flag_state(player_y * 29 + (player_x+1)) <= '1';
 					end if;
-				when 2 => -- down
+				when Down => 
 					if player_y < 8 then
 						flag_state((player_y+1) * 29 + player_x) <= '1';
 					end if;
-				when 3 => -- left
+				when Left => 
 					if player_x > 0 then
 						flag_state(player_y * 29 + (player_x-1)) <= '1';
 					end if;
 			end case;
 	end process;	
-)
 end architecture;
 
 	
