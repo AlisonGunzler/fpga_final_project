@@ -9,14 +9,17 @@ entity game is
 	port(
 		clk:   in    std_logic;
 		btn:   in    std_logic_vector(9 downto 0); -- (on/off, menu, up, down, left, right, tnt, pickaxe, shovel, flag)
-		red:   out   std_logic_vector(2457599 downto 0); -- red values for each pixel in the frame (0-255)
-		green: out   std_logic_vector(2457599 downto 0); -- green values for each pixel in the frame (0-255)
-		blue:  out   std_logic_vector(2457599 downto 0); -- blue values for each pixel in the frame (0-255)
+		-- red:   out   std_logic_vector(2457599 downto 0); -- red values for each pixel in the frame (0-255)
+		-- green: out   std_logic_vector(2457599 downto 0); -- green values for each pixel in the frame (0-255)
+		-- blue:  out   std_logic_vector(2457599 downto 0); -- blue values for each pixel in the frame (0-255)
+		block_types : out block_array;
+        game_state  : out std_logic_vector(NUM_TILES-1 downto 0);
+        flag_state  : out std_logic_vector(NUM_TILES-1 downto 0)
 	);
 end game;
 
 architecture arch of game is
-	type block_type is (Bomb, Empty, Gold, Pickaxe, TNT, Monster, Door, Tunnel, Unbreakable, Boulder, Lives, Shield, Key);
+	type block_type is (Bomb, Empty, Gold, Pickaxe, TNT, Monster, Door, Tunnel, Unbreakable, Boulder, Lives, Shield, Key, Player);
 	type block_array is array(NUM_TILES-1 downto 0) of block_type;
 	type state_type is (Menu, Game, Pause, GameOver);
 	type direction_type is (Up, Down, Left, Right);
@@ -72,7 +75,12 @@ architecture arch of game is
 	
 begin
 
-	game_state(player_y * 29 + player_x) <= '1'; -- set block at player location to interacted with
+	signal block_types : block_array := (others => Empty); -- what type of block is at each location, default to empty
+	signal game_state: std_logic_vector(NUM_TILES-1 downto 0) := (others => '0'); -- 9 by 29 blocks (1 or 0), whether a block has been interacted with
+	signal flag_state: std_logic_vector(NUM_TILES-1 downto 0) := (others => '0'); -- game_state but for flagging
+
+	game_state(player_y * 42 + player_x) <= '1'; -- set block at player location to interacted with
+	block_types(player_y * 42 + player_x) <= Player;
 	-- TODO more presetting, create arrays for levels, button debouncing
 
 	process(clk)
@@ -123,7 +131,7 @@ begin
 					end if;
 				end if;
 			if btn(6) = '1' then -- tnt button
-				tnt_count <= tnt_count - 1;
+				tnt_count <= tnt_count - 1; -- TODO fix case where ct = 0
 				tnt <= '1'; -- set tnt to be used in the next clock cycle
 				next_loc <= player_y * MAP_W + player_x; -- location of block to act on
 			if btn(7) = '1' then -- pickaxe button
@@ -172,7 +180,7 @@ begin
 							flag_state(player_y * MAP_W + (player_x-1)) <= '1';
 						end if;
 				end case;
-			end if;
+			end if; 
 		end if;
 	end process;	
 
