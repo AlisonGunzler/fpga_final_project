@@ -34,6 +34,7 @@ architecture arch of game is
 	signal pickaxe: std_logic := '0'; -- if selected by button
 	signal shovel: std_logic := '0'; -- if selected by button
 	signal step: std_logic := '0'; -- if selected by button
+	signal next_loc: integer range 0 to NUM_TILES-1 := 0; -- location of location to act on 
 
 	-- created a function as this is used 4 times. Checks whether the block at a location can be moved into by the player. Returns true if the block is moveable, false otherwise.
 	function can_move(location : integer) return boolean is
@@ -50,6 +51,8 @@ architecture arch of game is
 			(block_types(location) = Tunnel and game_state(location) = '1') or
 			(block_types(location) = Boulder and game_state(location) = '1');
 	end function;
+
+	function step_block
 
 	function debounce(input : std_logic) return std_logic is -- TODO this is wrong
 		variable count: integer range 0 to 1000000 := 0;
@@ -86,6 +89,7 @@ begin
 						player_y <= player_y - 1;
 						game_state((player_y-1) * MAP_W + player_x) <= '1'; -- update block at new location
 						step <= '1'; -- set step to be used in the next clock cycle
+						next_loc <= (player_y-1) * MAP_W + player_x;
 					end
 				end if;
 			if btn(3) = '1' then -- down button	
@@ -95,6 +99,7 @@ begin
 						player_y <= player_y + 1;
 						game_state((player_y+1) * MAP_W + player_x) <= '1'; -- update block at new location
 						step <= '1'; -- set step to be used in the next clock cycle
+						next_loc <= (player_y+1) * MAP_W + player_x;
 					end if;
 				end if;
 			if btn(4) = '1' then -- left button
@@ -104,6 +109,7 @@ begin
 						player_x <= player_x - 1;
 						game_state(player_y * MAP_W + (player_x-1)) <= '1'; -- update block at new location
 						step <= '1'; -- set step to be used in the next clock cycle
+						next_loc <= player_y * MAP_W + (player_x-1);
 					end if;
 				end if;
 			if btn(5) = '1' then -- right button	
@@ -113,16 +119,40 @@ begin
 						player_x <= player_x + 1;
 						game_state(player_y * MAP_W + (player_x+1)) <= '1'; -- update block at new location
 						step <= '1'; -- set step to be used in the next clock cycle
+						next_loc <= player_y * MAP_W + (player_x+1);
 					end if;
 				end if;
 			if btn(6) = '1' then -- tnt button
 				tnt_count <= tnt_count - 1;
 				tnt <= '1'; -- set tnt to be used in the next clock cycle
+				next_loc <= player_y * MAP_W + player_x; -- location of block to act on
 			if btn(7) = '1' then -- pickaxe button
 				pickaxe <= '1'; 
+				case player_dir is -- will affect direction they face
+					when Up => 
+						next_loc <= (player_y-1) * MAP_W + player_x;
+					when Right => 
+						next_loc <= player_y * MAP_W + (player_x+1);
+					when Down => 
+						next_loc <= (player_y+1) * MAP_W + player_x;
+					when Left => 
+						next_loc <= player_y * MAP_W + (player_x-1);
+				end case;
+			end if;
 			if btn(8) = '1' then -- shovel button	
 				shovel_count <= shovel_count - 1;
 				shovel <= '1';
+				case player_dir is
+					when Up => 
+						next_loc <= (player_y-1) * MAP_W + player_x;
+					when Right => 
+						next_loc <= player_y * MAP_W + (player_x+1);
+					when Down => 
+						next_loc <= (player_y+1) * MAP_W + player_x;
+					when Left => 
+						next_loc <= player_y * MAP_W + (player_x-1);
+				end case;
+			end if;
 			if btn(9) = '1' then -- flag button
 				case player_dir is
 					when Up => 
@@ -150,7 +180,29 @@ begin
 	begin
 		if rising_edge(clk) then
 			if step = '1' then
-				-- step logic
+				case block_types(next_loc) is
+					when Gold =>
+						-- logic for collecting gold
+					when Pickaxe =>
+						-- logic for collecting pickaxe
+					when TNT =>
+						-- logic for collecting tnt
+					when Lives =>
+						-- logic for collecting lives
+					when Shield =>
+						-- logic for collecting shield
+					when Key =>
+						-- logic for collecting key
+					when Monster =>
+						-- logic for encountering monster
+					when Door =>
+						-- logic for opening door
+					when Tunnel =>
+						-- logic for entering tunnel
+					when Empty =>
+						-- logic for empty block (do nothing)
+					when others =>
+				end case;
 			end if;
 		end if;
 	end process;
