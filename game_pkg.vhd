@@ -201,7 +201,7 @@ package body game_pkg is
   begin
     for y in 0 to MAP_H - 1 loop
       for x in 0 to MAP_W - 1 loop
-        if (b(y * MAP_W + x) \= Empty) then
+        if (b(y * MAP_W + x) /= Empty) then
           count := 10;
         else
           for i in -1 to 1 loop
