@@ -47,19 +47,7 @@ architecture arch of game is
 	end function;
 
 	function debounce(input : std_logic) return std_logic is
-		variable count: integer range 0 to 1000000 := 0;
-		variable output: std_logic := '0';
-	begin
-		if input = '1' then
-			count := count + 1;
-			if count > 100000 then
-				output := '1';
-			end if;
-		else
-			count := 0;
-			output := '0';
-		end if;
-		return output;
+		-- todo
 	end function;
 	
 begin
