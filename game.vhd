@@ -28,6 +28,7 @@ architecture arch of game is
 	signal tnt: std_logic := '0'; -- if selected by button
 	signal pickaxe: std_logic := '0'; -- if selected by button
 	signal shovel: std_logic := '0'; -- if selected by button
+	signal step: std_logic := '0'; -- if selected by button
 
 	-- created a function as this is used 4 times. Checks whether the block at a location can be moved into by the player. Returns true if the block is moveable, false otherwise.
 	function can_move(location : integer) return boolean is
@@ -44,10 +45,27 @@ architecture arch of game is
 			(block_types(location) = Tunnel and game_state(location) = '1') or
 			(block_types(location) = Boulder and game_state(location) = '1');
 	end function;
+
+	function debounce(input : std_logic) return std_logic is
+		variable count: integer range 0 to 1000000 := 0;
+		variable output: std_logic := '0';
+	begin
+		if input = '1' then
+			count := count + 1;
+			if count > 100000 then
+				output := '1';
+			end if;
+		else
+			count := 0;
+			output := '0';
+		end if;
+		return output;
+	end function;
+	
 begin
 
 	game_state(player_y * 29 + player_x) <= '1'; -- set block at player location to interacted with
-	-- TODO more presetting, create arrays for levels
+	-- TODO more presetting, create arrays for levels, button debouncing
 
 	process(clk)
 	begin
@@ -59,10 +77,10 @@ begin
 			if btn(2) = '1' then -- up button
 				player_dir <= Up; 
 				if player_y > 0 then
-					
 					if can_move((player_y-1) * 29 + player_x) then
 						player_y <= player_y - 1;
-						game_state((player_y-1) * 29 + player_x) <= '1'; -- remove block at new location
+						game_state((player_y-1) * 29 + player_x) <= '1'; -- update block at new location
+						step <= '1'; -- set step to be used in the next clock cycle
 					end
 				end if;
 			if btn(3) = '1' then -- down button	
@@ -70,7 +88,8 @@ begin
 				if player_y < 8 then
 					if can_move((player_y+1) * 29 + player_x) then
 						player_y <= player_y + 1;
-						game_state((player_y+1) * 29 + player_x) <= '1'; -- remove block at new location
+						game_state((player_y+1) * 29 + player_x) <= '1'; -- update block at new location
+						step <= '1'; -- set step to be used in the next clock cycle
 					end if;
 				end if;
 			if btn(4) = '1' then -- left button
@@ -78,7 +97,8 @@ begin
 				if player_x > 0 then
 					if can_move(player_y * 29 + (player_x-1)) then
 						player_x <= player_x - 1;
-						game_state(player_y * 29 + (player_x-1)) <= '1'; -- remove block at new location
+						game_state(player_y * 29 + (player_x-1)) <= '1'; -- update block at new location
+						step <= '1'; -- set step to be used in the next clock cycle
 					end if;
 				end if;
 			if btn(5) = '1' then -- right button	
@@ -86,7 +106,8 @@ begin
 				if player_x < 28 then
 					if can_move(player_y * 29 + (player_x+1)) then
 						player_x <= player_x + 1;
-						game_state(player_y * 29 + (player_x+1)) <= '1'; -- remove block at new location
+						game_state(player_y * 29 + (player_x+1)) <= '1'; -- update block at new location
+						step <= '1'; -- set step to be used in the next clock cycle
 					end if;
 				end if;
 			if btn(6) = '1' then -- tnt button
@@ -120,6 +141,14 @@ begin
 		end if;
 	end process;	
 
+	process(clk)
+	begin
+		if rising_edge(clk) then
+			if step = '1' then
+				-- step logic
+			end if;
+		end if;
+	end process;
 
 	process(clk)
 	begin
