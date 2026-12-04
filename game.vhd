@@ -245,6 +245,52 @@ begin
 		end if;
 	end process;
 
+    -- generating a frame of red, green, and blue values for each pixel in the frame based on the game state and player position
+    process(clk)
+        variable curr_idx : integer := START_CORNER;
+    begin
+        if rising_edge(clk) then
+            -- set entire board to dark gray
+            for i in 0 to NUM_PIXELS-1 loop
+                red(i*8 downto (i-1)*8) <= "01010101"; -- gray border
+                green(i*8 downto (i-1)*8) <= "01010101"; -- gray border
+                blue(i*8 downto (i-1)*8) <= "01010101"; -- gray border
+            end loop;
+            -- logic for generating frame
+            for i in 0 to NUM_TILES-1 loop
+                -- logic for setting red(i), green(i), blue(i) based on block_types(i) and game_state(i)
+                    case(block_types(i)) is
+                        when Bomb =>
+                            -- set red, green, blue for bomb
+                        when Empty =>
+                            -- set red, green, blue for empty
+                        when Gold =>
+                            -- set red, green, blue for gold
+                        when Pickaxe =>
+                            -- set red, green, blue for pickaxe
+                        when TNT =>
+                            -- set red, green, blue for tnt
+                        when Monster =>
+                            -- set red, green, blue for monster
+                        when Door =>
+                            -- set red, green, blue for door
+                        when Tunnel =>
+                            -- set red, green, blue for tunnel
+                        when Unbreakable =>
+                            -- set red, green, blue for unbreakable
+                        when Boulder =>
+                            -- set red, green, blue for boulder
+                        when Lives =>
+                            -- set red, green, blue for lives
+                        when Shield =>
+                            -- set red, green, blue for shield
+                        when Key =>
+                            -- set red, green, blue for key
+                    end case;
+            end loop;
+        end if;
+    end process;
+
 end architecture;
 
 	
