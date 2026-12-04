@@ -1,6 +1,6 @@
 /** game_pkg.vhd
  * description: a collection of constants and types shared by the game files
- * to use, state "use work.game_pkg.all" along w/ your IEEE libraries
+ * to use, state "use work.game_pkg.all" along w/ your IEEE libraries **/
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.all;
