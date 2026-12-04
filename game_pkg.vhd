@@ -7,14 +7,11 @@ use IEEE.STD_LOGIC_1164.all;
 
 package game_pkg is
 
-  constant MAP_W : integer := 42; -- width
-  constant MAP_H : integer := 16; -- height
-  constant NUM_TILES : integer := MAP_W * MAP_H;
-
   -- block's index is y * MAP_W + x
   type block_type is (Bomb, Empty, Gold, Pickaxe, TNT, Monster, Door, Tunnel,
                       Unbreakable, Boulder, Lives, Shield, Key);
   type block_array is array (NUM_TILES - 1 downto 0) of block_type;
+  type bomb_array is array(NUM_TILES - 1 downto 0) of integer;
 
   -- level maps, 1 - 5
   -- . = empty, * = bomb, G = Gold, P = pickaxe, T = TNT, M = monster,
@@ -90,16 +87,17 @@ package game_pkg is
   function find_start_x(t : level_text_t) return integer;
   function find_start_y(t : level_text_t) return integer;
 
-  type map_list_t is array (0 to NUM_LEVELS - 1) of block_array;
-  type pos_list_t is array (0 to NUM_LEVELS - 1) of integer;
+  type map_list_t is array(0 to NUM_LEVELS - 1) of block_array;
+  type bomb_list_t is array(0 to NUM_LEVELS - 1) of bomb_array;
+  type pos_list_t is array(0 to NUM_LEVELS - 1) of integer;
 
-  function all_maps return map_list_t;
+  function all_level_maps return map_list_t;
+  function all_bomb_maps return bomb_list_t;
   function all_start_x return pos_list_t;
   function all_start_y return pos_list_t;
 
-  -- What game.vhd uses (values are filled in at the end of the package body,
-  -- after the functions that build them -- a "deferred constant")
-  constant level_map     : map_list_t;
+  constant level_map : map_list_t; -- shows what type of block
+  constant bomb_map : bomb_list_t; -- lists number of mine neighbors empty blocks have
   constant level_start_x : pos_list_t;
   constant level_start_y : pos_list_t;
 
@@ -196,6 +194,33 @@ package body game_pkg is
     return b;
   end function;
 
+  -- fill in bomb array from filled-in block array of level
+  function to_blocks(b : block_array) return bomb_array is
+    variable bomb_a : bomb_array;
+    variable count : integer := 0;
+  begin
+    for y in 0 to MAP_H - 1 loop
+      for x in 0 to MAP_W - 1 loop
+        if (b(y * MAP_W + x) \= Empty) then
+          count := 10;
+        else
+          for i in -1 to 1 loop
+            for j in -1 to 1 loop
+              if ((y + j) > 0 and (y + j) < MAP_H and (x + i) > 0 and (x + i) < MAP_W) then
+                if (b((y + j) * MAP_W + x + i) = Mine) then
+                  count := count + 1;
+                end if;
+              end if;
+            end loop;
+          end loop;
+        end if;
+        bomb_a(y * MAP_W + x) := count;
+        count := 0;
+      end loop;
+    end loop;
+    return bomb_a;
+  end function;
+
   -- from a specific map, return the starting x position
   function find_start_x(t : level_text_t) return integer is
   begin
@@ -233,6 +258,16 @@ package body game_pkg is
     return r;
   end function;
 
+  -- create bomb neighbor arrays for all maps
+  function all_bombs return bomb_list_t is
+    variable r : bomb_list_t;
+  begin
+    for i in 0 to NUM_LEVELS - 1 loop
+      r(i) := count_bombs(LEVEL_TEXTS(i));
+    end loop;
+    return r;
+  end function;
+
   -- find all of the starting x positions
   function all_start_x return pos_list_t is
     variable r : pos_list_t;
@@ -255,11 +290,19 @@ package body game_pkg is
 
   -- update constants with filled-in block maps
   -- and starting positions for each level
-  constant level_map     : map_list_t := all_maps;
+  constant level_map : map_list_t := all_maps;
+  constant bomb_map : bomb_list_t := all_bombs;
   constant level_start_x : pos_list_t := all_start_x;
   constant level_start_y : pos_list_t := all_start_y;
 
 end package body;
+
+
+
+
+
+
+
 
 
 
