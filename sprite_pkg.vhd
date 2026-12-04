@@ -8,14 +8,39 @@ library IEEE;
 use IEEE.STD_LOGIC_1164.all;
 
 package sprite_pkg is
+  -- sprite info and functions for alpha-numeric characters
   subtype alphanum_t is std_logic_vector(0 to 34);
   function alphanum5x7(c : character) return alphanum_t;
   function big_char_on(c : character; ix, iy : integer range 0 to 31) return boolean;
+
+  -- sprite info for colors
+  subtype sprite_color_t is std_logic_vector(11 downto 0);
+  type sprite_palette_t is array(0 to 15) of sprite_color_t;
+  constant SPRITE_PALETTE : sprite_palette_t
+
+  -- the various sprites we want
+  constant POSE_IDLE : integer := 0; -- idle miner
+  constant POSE_SHOVEL : integer := 1; -- miner using shovel
+  constant POSE_WALK_1 : integer := 2; -- miner walking
+  constant POSE_WALK_2 : integer := 3;
+  constant BOMB_SPRITE : integer := 12;
+  constant EMPTY_SPRITE : integer := 13;
+  constant GOLD_SPRITE : integer := 14;
+  constant PICKAXE_SPRITE : integer := 15;
+  constant MONSTER_SPRITE : integer := 16;
+  constant DOOR_SPRITE : integer := 17;
+  constant TUNNEL_SPRITE : integer := 18;
+  constant UNBREAKABLE_SPRITE : integer := 19;
+  constant BREAKABLE_SPRITE : integer := 20;
+  constant LIFE_SPRITE : integer := 21;
+  constant SHIELD_SPRITE : integer := 22;
+  constant TNT_SPRITE : integer := 23;
+  constant KEY_SPRITE : integer := 24;
 end package;
 
 package body sprite_pkg is
 
-  function alphanum5x7(c : character) return glyph_t is
+  function alphanum5x7(c : character) return alphanum_t is
   begin
     case c is
       when '!' => return "00100001000010000100001000000000100";   -- 00100 00100 00100 00100 00100 00000 00100
@@ -69,5 +94,4 @@ package body sprite_pkg is
     a := alphanum5x7(c);
     return a(((iy - 2) / 4) * 5 + (ix - 6) / 4) = '1';
   end function;
-
 end package body;
