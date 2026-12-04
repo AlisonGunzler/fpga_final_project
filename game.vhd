@@ -247,23 +247,40 @@ begin
 
     -- generating a frame of red, green, and blue values for each pixel in the frame based on the game state and player position
     process(clk)
-        variable curr_idx_x : integer := START_CORNER;
-		variable curr_idx_y : integer := START_CORNER;
+		variable screen_idx_start : integer := START_CORNER;
+		variable screen_idx_end : integer := START_CORNER;
+		variable sprite_idx_start : integer := 0;
+		variable sprite_idx_end : integer := 0;
+		variable tile_x : integer := 0;
+		variable tile_y : integer := 0;
+
     begin
         if rising_edge(clk) then
             -- set entire board to dark gray
-            for i in 0 to NUM_PIXELS-1 loop
-                red(i*8 downto (i-1)*8) <= "01010101"; -- gray border
-                green(i*8 downto (i-1)*8) <= "01010101"; -- gray border
-                blue(i*8 downto (i-1)*8) <= "01010101"; -- gray border
+            for i in 0 to NUM_PIXELS-1 loop -- gray background
+                red(i*8+7 downto i*8) <= "01010101";
+				green(i*8+7 downto i*8) <= "01010101";
+				blue(i*8+7 downto i*8) <= "01010101";
             end loop;
             -- logic for generating frame
             for i in 0 to NUM_TILES-1 loop
                 -- logic for setting red(i), green(i), blue(i) based on block_types(i) and game_state(i)
-				for j in SPRITE_SIZE loop -- for each row in the sprite
+				tile_x := i mod 42;
+				tile_y := i / 42;
+
+				for j in 0 to SPRITE_SIZE-1 loop -- for each row in the sprite
+					-- TODO. reminder sprite array is 15*15*8-1 downto 0 and screen is 640*480*8-1 downto 0 
+					screen_idx_start := START_CORNER + (tile_x*15 + (tile_y*15 + j)*640)*8;
+					screen_idx_end   := screen_idx_start + 15*8 - 1;
+
+					sprite_idx_start := j*15*8;
+					sprite_idx_end   := sprite_idx_start + 15*8 - 1;
+
                     case(block_types(i)) is
                         when Bomb =>
-                            -- set red, green, blue for bomb
+                            red(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_RED(sprite_idx_end downto sprite_idx_start)
+							green(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_GREEN(sprite_idx_end downto sprite_idx_start)
+							blue(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_BLUE(sprite_idx_end downto sprite_idx_start)
                         when Empty =>
                             -- set red, green, blue for empty
                         when Gold =>
