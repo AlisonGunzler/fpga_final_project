@@ -51,7 +51,7 @@ architecture arch of game is
 			(block_types(location) = Boulder and game_state(location) = '1');
 	end function;
 
-	function debounce(input : std_logic) return std_logic is
+	function debounce(input : std_logic) return std_logic is -- TODO this is wrong
 		variable count: integer range 0 to 1000000 := 0;
 		variable output: std_logic := '0';
 	begin
