@@ -1,4 +1,9 @@
 -- game entity that inputs buttons and outputs state for vga
+library IEEE;
+use IEEE.STD_LOGIC_1164.ALL;
+use IEEE.NUMERIC_STD.ALL;
+library work;
+use work.game_pkg.ALL;
 
 entity game is
 	port(
@@ -12,14 +17,14 @@ end game;
 
 architecture arch of game is
 	type block_type is (Bomb, Empty, Gold, Pickaxe, TNT, Monster, Door, Tunnel, Unbreakable, Boulder, Lives, Shield, Key);
-	type block_array is array(260 downto 0) of block_type;
+	type block_array is array(NUM_TILES-1 downto 0) of block_type;
 	type state_type is (Menu, Game, Pause, GameOver);
 	type direction_type is (Up, Down, Left, Right);
-	signal game_state: std_logic_vector(260 downto 0) := (others => '0'); -- 9 by 29 blocks (1 or 0), whether a block has been interacted with
-	signal flag_state: std_logic_vector(260 downto 0) := (others => '0'); -- game_state but for flagging
+	signal game_state: std_logic_vector(NUM_TILES-1 downto 0) := (others => '0'); -- 9 by 29 blocks (1 or 0), whether a block has been interacted with
+	signal flag_state: std_logic_vector(NUM_TILES-1 downto 0) := (others => '0'); -- game_state but for flagging
 	signal block_types : block_array := (others => Empty); -- what type of block is at each location, default to empty
-	signal player_x: integer range 0 to 28 := 0; -- x location of player (29 total)
-	signal player_y: integer range 0 to 8 := 0; -- y location of player (9 total)
+	signal player_x: integer range 0 to MAP_W-1 := 0; -- x location of player (29 total)
+	signal player_y: integer range 0 to MAP_H-1 := 0; -- y location of player (9 total)
 	signal player_dir: direction_type := Right; -- direction of player facing
 	signal tnt_count: integer range 0 to 10 := 0; -- inventory  -- TODO decide on max
 	signal shovel_count: integer range 0 to 10 := 0; -- inventory
@@ -47,7 +52,19 @@ architecture arch of game is
 	end function;
 
 	function debounce(input : std_logic) return std_logic is
-		-- todo
+		variable count: integer range 0 to 1000000 := 0;
+		variable output: std_logic := '0';
+	begin
+		if input = '1' then
+			count := count + 1;
+			if count > 100000 then
+				output := '1';
+			end if;
+		else
+			count := 0;
+			output := '0';
+		end if;
+		return output;
 	end function;
 	
 begin
@@ -65,36 +82,36 @@ begin
 			if btn(2) = '1' then -- up button
 				player_dir <= Up; 
 				if player_y > 0 then
-					if can_move((player_y-1) * 29 + player_x) then
+					if can_move((player_y-1) * MAP_W + player_x) then
 						player_y <= player_y - 1;
-						game_state((player_y-1) * 29 + player_x) <= '1'; -- update block at new location
+						game_state((player_y-1) * MAP_W + player_x) <= '1'; -- update block at new location
 						step <= '1'; -- set step to be used in the next clock cycle
 					end
 				end if;
 			if btn(3) = '1' then -- down button	
 				player_dir <= Down; 
-				if player_y < 8 then
-					if can_move((player_y+1) * 29 + player_x) then
+				if player_y < MAP_H-1 then
+					if can_move((player_y+1) * MAP_W + player_x) then
 						player_y <= player_y + 1;
-						game_state((player_y+1) * 29 + player_x) <= '1'; -- update block at new location
+						game_state((player_y+1) * MAP_W + player_x) <= '1'; -- update block at new location
 						step <= '1'; -- set step to be used in the next clock cycle
 					end if;
 				end if;
 			if btn(4) = '1' then -- left button
 				player_dir <= Left; 
 				if player_x > 0 then
-					if can_move(player_y * 29 + (player_x-1)) then
+					if can_move(player_y * MAP_W + (player_x-1)) then
 						player_x <= player_x - 1;
-						game_state(player_y * 29 + (player_x-1)) <= '1'; -- update block at new location
+						game_state(player_y * MAP_W + (player_x-1)) <= '1'; -- update block at new location
 						step <= '1'; -- set step to be used in the next clock cycle
 					end if;
 				end if;
 			if btn(5) = '1' then -- right button	
 				player_dir <= Right; 
-				if player_x < 28 then
-					if can_move(player_y * 29 + (player_x+1)) then
+				if player_x < MAP_W-1 then
+					if can_move(player_y * MAP_W + (player_x+1)) then
 						player_x <= player_x + 1;
-						game_state(player_y * 29 + (player_x+1)) <= '1'; -- update block at new location
+						game_state(player_y * MAP_W + (player_x+1)) <= '1'; -- update block at new location
 						step <= '1'; -- set step to be used in the next clock cycle
 					end if;
 				end if;
@@ -110,19 +127,19 @@ begin
 				case player_dir is
 					when Up => 
 						if player_y > 0 then
-							flag_state((player_y-1) * 29 + player_x) <= '1';
+							flag_state((player_y-1) * MAP_W + player_x) <= '1';
 						end if;
 					when Right => 
-						if player_x < 28 then
-							flag_state(player_y * 29 + (player_x+1)) <= '1';
+						if player_x < MAP_W-1 then
+							flag_state(player_y * MAP_W + (player_x+1)) <= '1';
 						end if;
 					when Down => 
-						if player_y < 8 then
-							flag_state((player_y+1) * 29 + player_x) <= '1';
+						if player_y < MAP_H-1 then
+							flag_state((player_y+1) * MAP_W + player_x) <= '1';
 						end if;
 					when Left => 
 						if player_x > 0 then
-							flag_state(player_y * 29 + (player_x-1)) <= '1';
+							flag_state(player_y * MAP_W + (player_x-1)) <= '1';
 						end if;
 				end case;
 			end if;
