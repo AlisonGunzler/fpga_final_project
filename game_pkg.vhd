@@ -103,6 +103,10 @@ package game_pkg is
 
   constant SPRITE_SIZE : integer := 15; -- temp, unsure how this will look
   constant SPRITE_SIZE_BITS : integer := SPRITE_SIZE * SPRITE_SIZE * 8; -- 8 bits per pixel
+  constant START_CORNER : integer := (6*640+4*480)-1;-- 5x5 margin, then start generating board... TODO decide
+  constant VGA_WIDTH : integer := 640;
+  constant VGA_HEIGHT : integer := 480; 
+  constant VGA_PIXELS : integer := VGA_WIDTH*VGA_HEIGHT; 
 
   -- breakable block
   constant BREAKABLE_BLOCK_RED : std_logic_vector(SPRITE_SIZE_BITS-1 downto 0) := x"59_59_59_59_59_59_59_59_59_59_59_59_59_59_59
