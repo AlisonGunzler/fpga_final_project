@@ -270,17 +270,17 @@ begin
 
 				for j in 0 to SPRITE_SIZE-1 loop -- for each row in the sprite
 					-- TODO. reminder sprite array is 15*15*8-1 downto 0 and screen is 640*480*8-1 downto 0 
-					screen_idx_start := START_CORNER + (tile_x*15 + (tile_y*15 + j)*640)*8;
-					screen_idx_end   := screen_idx_start + 15*8 - 1;
+					screen_idx_start := START_CORNER + (tile_x*SPRITE_SIZE + (tile_y*SPRITE_SIZE + j)*640)*8;
+					screen_idx_end   := screen_idx_start + SPRITE_SIZE*8 - 1;
 
-					sprite_idx_start := j*15*8;
-					sprite_idx_end   := sprite_idx_start + 15*8 - 1;
+					sprite_idx_start := j*SPRITE_SIZE*8;
+					sprite_idx_end   := sprite_idx_start + SPRITE_SIZE*8 - 1;
 
                     case(block_types(i)) is
                         when Bomb =>
-                            red(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_RED(sprite_idx_end downto sprite_idx_start)
-							green(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_GREEN(sprite_idx_end downto sprite_idx_start)
-							blue(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_BLUE(sprite_idx_end downto sprite_idx_start)
+                            red(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_RED(sprite_idx_end downto sprite_idx_start);
+							green(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_GREEN(sprite_idx_end downto sprite_idx_start);
+							blue(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_BLUE(sprite_idx_end downto sprite_idx_start);
                         when Empty =>
                             -- set red, green, blue for empty
                         when Gold =>
