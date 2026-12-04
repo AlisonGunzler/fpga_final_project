@@ -12,15 +12,21 @@ use work.sprite_pkg.all;
 entity sprite_rom is
   port(
     clk : in std_logic;
+    addr : in std_logic_vector(9 downto 0); -- concatenate row(4 downto 0) and col(4 downto 0)
+    rgb_out : out std_logic_vector(11 downto 0) -- 12-bit RGB
   );
 end entity;
 
 architecture arch of sprite_rom is
-  signal 
-begin
+  type rom_t is array (0 to number) of integer range 0 to 15;
+  constant ROM : rom_t := ( );
+
+    
+  begin
   process (clk)
   begin
     if rising_edge(clk) then
+      rgb_out <= ROM(to_integer(unsigned(addr)));
     end if;
   end process;
 end arch;
