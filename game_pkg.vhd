@@ -7,8 +7,8 @@ use IEEE.STD_LOGIC_1164.all;
 
 package game_pkg is
 
-  constant MAP_W : integer := 29; -- width
-  constant MAP_H : integer := 9; -- height
+  constant MAP_W : integer := 42; -- width
+  constant MAP_H : integer := 16; -- height
   constant NUM_TILES : integer := MAP_W * MAP_H;
 
   -- block's index is y * MAP_W + x
@@ -21,5 +21,7 @@ package game_pkg is
   -- neighbors for each tile, so then we don't need to go through and count
   -- (since it's premade anyways, so it'll always be the same), let me know
   -- if y'all are fine w/ this
+
+    constant SPRITE_SIZE : integer := 20; -- temp, unsure how this will look
 
 end package;
