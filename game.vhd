@@ -247,7 +247,8 @@ begin
 
     -- generating a frame of red, green, and blue values for each pixel in the frame based on the game state and player position
     process(clk)
-        variable curr_idx : integer := START_CORNER;
+        variable curr_idx_x : integer := START_CORNER;
+		variable curr_idx_y : integer := START_CORNER;
     begin
         if rising_edge(clk) then
             -- set entire board to dark gray
@@ -259,6 +260,7 @@ begin
             -- logic for generating frame
             for i in 0 to NUM_TILES-1 loop
                 -- logic for setting red(i), green(i), blue(i) based on block_types(i) and game_state(i)
+				for j in SPRITE_SIZE loop -- for each row in the sprite
                     case(block_types(i)) is
                         when Bomb =>
                             -- set red, green, blue for bomb
@@ -287,6 +289,7 @@ begin
                         when Key =>
                             -- set red, green, blue for key
                     end case;
+				end loop;
             end loop;
         end if;
     end process;
