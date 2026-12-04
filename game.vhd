@@ -20,9 +20,13 @@ architecture arch of game is
 	signal player_x: integer range 0 to 28 := 0; -- x location of player (29 total)
 	signal player_y: integer range 0 to 8 := 0; -- y location of player (9 total)
 	signal player_dir: integer range 0 to 3 := 0; -- udlr direction of player facing
-	signal tnt: integer range 0 to 10 := 0; -- if selected by button
-	signal pickaxe: integer range 0 to 10 := 0; -- if selected by button
-	signal shovel: integer range 0 to 10 := 0; -- if selected by button
+	signal tnt_count: integer range 0 to 10 := 0; -- inventory
+	signal shovel_count: integer range 0 to 10 := 0; -- inventory
+	signal lives_count: integer range 0 to 10 := 0; -- inventory
+	signal shield_count: integer range 0 to 10 := 0; -- inventory
+	signal tnt: signal := 0; -- if selected by button
+	signal pickaxe: signal := 0; -- if selected by button
+	signal shovel: signal := 0; -- if selected by button
 
 	function can_move(location : integer) return boolean is
 	begin
@@ -108,6 +112,7 @@ begin
 					end if;
 			end case;
 	end process;	
+)
 end architecture;
 
 	
