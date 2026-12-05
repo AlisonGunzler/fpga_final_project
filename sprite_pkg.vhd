@@ -1,7 +1,7 @@
 /** sprite_pkg.vhd
  * description: create letter + number font for game 
  *              along with player and block sprites.
- *              this is for 30x30 pixel sprites, though 
+ *              this is for 15x15 pixel sprites, though 
  *              we can update **/
 
 library IEEE;
@@ -11,31 +11,70 @@ package sprite_pkg is
   -- sprite info and functions for alpha-numeric characters
   subtype alphanum_t is std_logic_vector(0 to 34);
   function alphanum5x7(c : character) return alphanum_t;
-  function big_char_on(c : character; ix, iy : integer range 0 to 31) return boolean;
+  function big_char_on(c : character; x, y : integer range 0 to 14) return boolean;
+  function digit_char(n : integer range 0 to 9) return character;
 
   -- sprite info for colors
   subtype sprite_color_t is std_logic_vector(11 downto 0);
   type sprite_palette_t is array(0 to 15) of sprite_color_t;
-  constant SPRITE_PALETTE : sprite_palette_t
+  constant SPRITE_PALETTE : palette_t := (
+    x"000",   --  0 transparent
+    x"000",   --  1 'K', black
+    x"EEE",   --  2 'W', white
+    x"444",   --  3 'd', dark gray
+    x"888",   --  4 'g', gray
+    x"BBB",   --  5 'l', light gray
+    x"532",   --  6 'b', dark brown
+    x"863",   --  7 'B', brown
+    x"EB9",   --  8 't', tan
+    x"FC2",   --  9 'Y', yellow
+    x"FF8",   -- 10 'y', pale yellow
+    x"D22",   -- 11 'R', red
+    x"F82",   -- 12 'O', orange
+    x"4B3",   -- 13 'E', green
+    x"37D",   -- 14 'U', blue
+    x"639"   -- 15 'P', purple
+  );
+
+  -- which sprite to draw for each block type
+  function block_sprite(b : block_type) return integer;
 
   -- the various sprites we want
-  constant POSE_IDLE : integer := 0; -- idle miner
-  constant POSE_SHOVEL : integer := 1; -- miner using shovel
-  constant POSE_WALK_1 : integer := 2; -- miner walking
-  constant POSE_WALK_2 : integer := 3;
+  constant NUM_SPRITES : integer := 27;
+
+  constant MINER_UP_IDLE : integer := 0; -- up miner sprites
+  constant MINER_UP_WALK_1 : integer := 1;
+  constant MINER_UP_WALK_2 : integer := 2;
+  constant MINER_UP_SHOVEL : integer := 3;
+
+  constant MINER_DOWN_IDLE : integer := 4; -- down miner sprites
+  constant MINER_DOWN_WALK_1 : integer := 5;
+  constant MINER_DOWN_WALK_2 : integer := 6;
+  constant MINER_DOWN_SHOVEL : integer := 7;
+
+  constant MINER_RIGHT_IDLE : integer := 8; -- right miner sprites
+  constant MINER_RIGHT_WALK_1 : integer := 9;
+  constant MINER_RIGHT_WALK_2 : integer := 10;
+  constant MINER_RIGHT_SHOVEL : integer := 11;
+
   constant BOMB_SPRITE : integer := 12;
   constant EMPTY_SPRITE : integer := 13;
   constant GOLD_SPRITE : integer := 14;
   constant PICKAXE_SPRITE : integer := 15;
   constant MONSTER_SPRITE : integer := 16;
+
   constant DOOR_SPRITE : integer := 17;
   constant TUNNEL_SPRITE : integer := 18;
   constant UNBREAKABLE_SPRITE : integer := 19;
   constant BREAKABLE_SPRITE : integer := 20;
+
   constant LIFE_SPRITE : integer := 21;
   constant SHIELD_SPRITE : integer := 22;
   constant TNT_SPRITE : integer := 23;
   constant KEY_SPRITE : integer := 24;
+  constant FLAG_SPRITE : integer := 25;
+  constant FLOOR_SPRITE : integer := 26;
+
 end package;
 
 package body sprite_pkg is
@@ -84,14 +123,40 @@ package body sprite_pkg is
     end case;
   end function;
 
-  function big_char_on(c : character; x, y : integer range 0 to 31) return boolean is
+  function big_char_on(c : character; x, y : integer range 0 to 14) return boolean is
     variable a : alphanum_t;
   begin
-    -- the character covers x = 6..25, y = 2..29, with the font pixel being 4x4
-    if (x < 6 or x > 25 or y < 2 or y > 29) then
+    -- the character covers x = 3..12, y = 1..14, with the font pixel being 4x4
+    if (x < 3 or x > 12 or y < 1 or y > 14) then
       return false;
     end if;
     a := alphanum5x7(c);
-    return a(((iy - 2) / 4) * 5 + (ix - 6) / 4) = '1';
+    return a(((y - 1) / 2) * 5 + (x - 3) / 2) = '1';
+  end function;
+
+  -- convert from integer to character for bomb count on empty blocks
+  function digit_char(n : integer range 0 to 9) return character is
+  begin
+    return character'val(character'pos('0') + n);
+  end function;
+
+  -- convert block type to sprite integer
+  function block_sprite(b : block_type) return integer is
+  begin
+    case b is
+      when Bomb => return SPR_BOMB;
+      when Empty => return SPR_FLOOR;
+      when Gold => return SPR_GOLD;
+      when Pickaxe => return SPR_PICKAXE;
+      when TNT => return SPR_TNT;
+      when Monster => return SPR_MONSTER;
+      when Door => return SPR_DOOR;
+      when Tunnel => return SPR_TUNNEL;
+      when Unbreakable => return SPR_UNBREAKABLE;
+      when Boulder => return SPR_BOULDER;
+      when Lives => return SPR_LIVES;
+      when Shield => return SPR_SHIELD;
+      when Key => return SPR_KEY;
+    end case;
   end function;
 end package body;
