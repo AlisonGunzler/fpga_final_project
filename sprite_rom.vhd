@@ -1,5 +1,5 @@
 /** sprite_rom.vhd
- *  description: present more interesting sprites (30x30 for now) **/
+ *  description: present more interesting sprites (15x15 for now) **/
 
 -- working on it --
 
@@ -18,7 +18,7 @@ entity sprite_rom is
 end entity;
 
 architecture arch of sprite_rom is
-  type rom_t is array (0 to number) of integer range 0 to 15;
+  type rom_t is array (0 to NUM_SPRITES*256 - 1) of integer range 0 to 15;
   constant ROM : rom_t := ( );
 
     
