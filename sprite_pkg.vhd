@@ -6,6 +6,7 @@
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.all;
+use work.game_pkg.all;
 
 package sprite_pkg is
   -- sprite info and functions for alpha-numeric characters
@@ -17,7 +18,7 @@ package sprite_pkg is
   -- sprite info for colors
   subtype sprite_color_t is std_logic_vector(11 downto 0);
   type sprite_palette_t is array(0 to 15) of sprite_color_t;
-  constant SPRITE_PALETTE : palette_t := (
+  constant SPRITE_PALETTE : sprite_palette_t := (
     x"000",   --  0 transparent
     x"000",   --  1 'K', black
     x"EEE",   --  2 'W', white
@@ -154,7 +155,7 @@ package body sprite_pkg is
       when Tunnel => return TUNNEL_SPRITE;
       when Unbreakable => return UNBREAKABLE_SPRITE;
       when Boulder => return BREAKABLE_SPRITE;
-      when Lives => return LIVES_SPRITE;
+      when Lives => return LIFE_SPRITE;
       when Shield => return SHIELD_SPRITE;
       when Key => return KEY_SPRITE;
     end case;
