@@ -144,19 +144,19 @@ package body sprite_pkg is
   function block_sprite(b : block_type) return integer is
   begin
     case b is
-      when Bomb => return SPR_BOMB;
-      when Empty => return SPR_FLOOR;
-      when Gold => return SPR_GOLD;
-      when Pickaxe => return SPR_PICKAXE;
-      when TNT => return SPR_TNT;
-      when Monster => return SPR_MONSTER;
-      when Door => return SPR_DOOR;
-      when Tunnel => return SPR_TUNNEL;
-      when Unbreakable => return SPR_UNBREAKABLE;
-      when Boulder => return SPR_BOULDER;
-      when Lives => return SPR_LIVES;
-      when Shield => return SPR_SHIELD;
-      when Key => return SPR_KEY;
+      when Bomb => return BOMB_SPRITE;
+      when Empty => return FLOOR_SPRITE;
+      when Gold => return GOLD_SPRITE;
+      when Pickaxe => return PICKAXE_SPRITE;
+      when TNT => return TNT_SPRITE;
+      when Monster => return MONSTER_SPRITE;
+      when Door => return DOOR_SPRITE;
+      when Tunnel => return TUNNEL_SPRITE;
+      when Unbreakable => return UNBREAKABLE_SPRITE;
+      when Boulder => return BREAKABLE_SPRITE;
+      when Lives => return LIVES_SPRITE;
+      when Shield => return SHIELD_SPRITE;
+      when Key => return KEY_SPRITE;
     end case;
   end function;
 end package body;
