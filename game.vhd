@@ -178,13 +178,8 @@ begin
 							flag_state(player_y * MAP_W + (player_x-1)) <= '1';
 						end if;
 				end case;
-			end if; 
-		end if;
-	end process;	
+			end if;
 
-	process(clk)
-	begin
-		if rising_edge(clk) then
 			if step = '1' then
 				case block_types(next_loc) is
 					when Gold =>
@@ -215,14 +210,7 @@ begin
 						-- logic for empty block (do nothing)
 					when others =>
 				end case;
-			end if;
-		end if;
-	end process;
-
-	process(clk)
-	begin
-		if rising_edge(clk) then
-			if tnt = '1' then
+			elsif tnt = '1' then
 				if tnt_count > 0 then
 					-- TNT explosion logic
 					for i in 0 to 2 loop -- loop over 3x3 square around player
@@ -237,14 +225,7 @@ begin
 					tnt_count <= tnt_count - 1; -- lose 1 tnt
 				end if;
 				tnt <= '0';
-			end if;
-		end if;
-	end process;
-
-	process(clk) -- if pickaxe is selected
-	begin
-		if rising_edge(clk) then
-			if pickaxe = '1' then -- if pickaxe is selected
+			elsif pickaxe = '1' then
 				if pickaxe_count > 0 then -- if player has enough pickaxes
 					-- pickaxe logic
 					if (game_state(next_loc) = '0' and block_types(next_loc) = Boulder) then -- if next loc is unvisited and a boulder
@@ -253,39 +234,128 @@ begin
 					end if;
 				end if;
 				pickaxe <= '0'; --unselect pickaxe
-			end if;
-		end if;
-	end process;
-
-	process(clk) -- if shovel is selected
-	begin
-		if rising_edge(clk) then
-			if shovel = '1' then -- if shovel is selected
+			elsif shovel = '1' then
 				if (game_state(next_loc) = '0' and (block_types(next_loc) = Bomb or block_types(next_loc) = Empty)) then -- if next loc is unvisited and either a bomb or empty
 					game_state(next_loc) <= '1'; -- uncover
 				end if;
 				shovel <= '0'; --unselect
 			end if;
-		end if;
-	end process;
 
-	process(clk)
-	begin
-		if rising_edge(clk) then
-			mine_delay <= shovel or tnt or pickaxe; -- TODO delay this??? done
+			mine_delay <= tnt or pickaxe or shovel;
 			mine <= mine_delay;
-		end if;
-	end process;
 
-	process(clk)
-	begin 
-		if rising_edge(clk) then
 			if mine = '1' then
 				-- logic for mining a block
 				-- specifically, make sure flood fill runs here.
 			end if;
+
 		end if;
-	end process;
+	end process;	
+
+	--process(clk)
+	--begin
+	--	if rising_edge(clk) then
+	--		if step = '1' then
+	--			case block_types(next_loc) is
+	--				when Gold =>
+	--					-- logic for collecting gold
+	--					gold_count <= gold_count + 1;
+	--				when Pickaxe =>
+	--					-- logic for collecting pickaxe
+	--					pickaxe_count <= pickaxe_count + 1;
+	--				when TNT =>
+	--					tnt_count <= tnt_count + 1;
+	--					-- logic for collecting tnt
+	--				when Lives =>
+	--					lives_count <= lives_count + 1;
+	--					-- logic for collecting lives
+	--				when Shield =>
+	--					shield_count <= shield_count + 1;
+	--					-- logic for collecting shield
+	--				when Key =>
+	--					key_count <= key_count + 1;
+	--					-- logic for collecting key
+	--				when Monster =>
+	--					-- logic for encountering monster
+	--				when Door =>
+	--					-- logic for opening door
+	--				when Tunnel =>
+	--					-- logic for entering tunnel
+	--				when Empty =>
+	--					-- logic for empty block (do nothing)
+	--				when others =>
+	--			end case;
+	--		end if;
+	--	end if;
+	--end process;
+
+	--process(clk)
+	--begin
+	--	if rising_edge(clk) then
+	--		if tnt = '1' then
+	--			if tnt_count > 0 then
+	--				-- TNT explosion logic
+	--				for i in 0 to 2 loop -- loop over 3x3 square around player
+	--					for j in 0 to 2 loop
+	--						if (block_types((player_y + i - 1)*MAP_W + player_x + j - 1) = Monster
+	--							or block_types((player_y + i - 1)*MAP_W + player_x + j - 1) = Bomb) then
+	--								block_types((player_y + i - 1)*MAP_W + player_x + j - 1) <= Empty; -- turn bombs and monsters into empty
+	--						end if;
+	--						game_state((player_y + i - 1)*MAP_W + player_x + j - 1) <= '1'; -- interact w/ surrounding blocks
+	--					end loop;
+	--				end loop;
+	--				tnt_count <= tnt_count - 1; -- lose 1 tnt
+	--			end if;
+	--			tnt <= '0';
+	--		end if;
+	--	end if;
+	--end process;
+
+	--process(clk) -- if pickaxe is selected
+	--begin
+	--	if rising_edge(clk) then
+	--		if pickaxe = '1' then -- if pickaxe is selected
+	--			if pickaxe_count > 0 then -- if player has enough pickaxes
+	--				-- pickaxe logic
+	--				if (game_state(next_loc) = '0' and block_types(next_loc) = Boulder) then -- if next loc is unvisited and a boulder
+	--					game_state(next_loc) <= '1'; -- pickaxe that boulder
+	--					pickaxe_count <= pickaxe_count - 1; -- lose a pickaxe
+	--				end if;
+	--			end if;
+	--			pickaxe <= '0'; --unselect pickaxe
+	--		end if;
+	--	end if;
+	--end process;
+
+	--process(clk) -- if shovel is selected
+	--begin
+	--	if rising_edge(clk) then
+	--		if shovel = '1' then -- if shovel is selected
+	--			if (game_state(next_loc) = '0' and (block_types(next_loc) = Bomb or block_types(next_loc) = Empty)) then -- if next loc is unvisited and either a bomb or empty
+	--				game_state(next_loc) <= '1'; -- uncover
+	--			end if;
+	--			shovel <= '0'; --unselect
+	--		end if;
+	--	end if;
+	--end process;
+
+	--process(clk)
+	--begin
+	--	if rising_edge(clk) then
+	--		mine_delay <= shovel or tnt or pickaxe; -- TODO delay this??? done
+	--		mine <= mine_delay;
+	--	end if;
+	--end process;
+
+	--process(clk)
+	--begin 
+	--	if rising_edge(clk) then
+	--		if mine = '1' then
+	--			-- logic for mining a block
+	--			-- specifically, make sure flood fill runs here.
+	--		end if;
+	--	end if;
+	--end process;
 
 
 	-- disregard this bc its more efficient to do in vga.vhd
