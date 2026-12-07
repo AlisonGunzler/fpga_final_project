@@ -225,6 +225,17 @@ begin
 		if rising_edge(clk) then
 			if tnt = '1' then
 				-- TNT explosion logic
+				for i in 0 to 2 loop -- loop over 3x3 square around player
+					for j in 0 to 2 loop
+						if (block_type((player_y + i - 1)*MAP_W + player_x + j - 1) = Monster
+							or block_type((player_y + i - 1)*MAP_W + player_x + j - 1) = Bomb) then
+							block_array((player_y + i - 1)*MAP_W + player_x + j - 1) <= Empty; -- turn bombs and monsters into empty
+						end if;
+						game_state((player_y + i - 1)*MAP_W + player_x + j - 1) <= '1'; -- interact w/ surrounding blocks
+					end loop;
+				end loop;
+				
+				tnt_count <= tnt_count - 1; -- lose 1 tnt
 			end if;
 		end if;
 	end process;
