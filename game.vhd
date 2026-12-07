@@ -14,7 +14,16 @@ entity game is
 		-- blue:  out   std_logic_vector(2457599 downto 0); -- blue values for each pixel in the frame (0-255)
 		block_types : out block_array;
         game_state  : out std_logic_vector(NUM_TILES-1 downto 0);
-        flag_state  : out std_logic_vector(NUM_TILES-1 downto 0)
+        flag_state  : out std_logic_vector(NUM_TILES-1 downto 0);
+		player_x : out integer;
+		player_y : out integer;
+		player_dir : out direction_type;
+		tnt_count: out integer range 0 to 10 := 0; -- inventory  -- TODO decide on max
+		pickaxe_count: out integer range 0 to 10 := 0; -- inventory
+		lives_count: out integer range 0 to 10 := 0; -- inventory
+		shield_count: out integer range 0 to 10 := 0; -- inventory
+		key_count: out integer range 0 to 10 := 0; --inventory
+		gold_count: out integer range 0 to 10 := 0; --inventory
 	);
 end game;
 

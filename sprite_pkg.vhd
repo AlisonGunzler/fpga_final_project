@@ -14,6 +14,11 @@ package sprite_pkg is
   function alphanum5x7(c : character) return alphanum_t;
   function big_char_on(c : character; x, y : integer range 0 to 14) return boolean;
   function digit_char(n : integer range 0 to 9) return character;
+  function get_sprite_pixel(
+    sprite_id : integer;
+    x         : integer range 0 to 14;
+    y         : integer range 0 to 14
+  ) return sprite_color_t;
 
   -- sprite info for colors
   subtype sprite_color_t is std_logic_vector(11 downto 0);
@@ -161,3 +166,31 @@ package body sprite_pkg is
     end case;
   end function;
 end package body;
+
+function get_sprite_pixel(
+      sprite_id : integer;
+      x         : integer range 0 to 14;
+      y         : integer range 0 to 14;
+      idx       : integer
+  ) return sprite_color_t is
+      variable palette_idx : integer;
+      variable pixval      : sprite_color_t;
+  begin
+      if sprite_id < 0 or sprite_id >= NUM_SPRITES then
+          pixval := SPRITE_PALETTE(0);
+      else
+          palette_idx := to_integer(unsigned(SPRITES(sprite_id)(y)(x)));
+          pixval := SPRITE_PALETTE(palette_idx);
+      end if;
+
+      -- Display bomb number if present
+      if idx >= 0 and idx < NUM_TILES then
+          if bm(idx) = '1' then
+              if big_char_on('1', x, y) then
+                  pixval := SPRITE_PALETTE(2);
+              end if;
+          end if;
+      end if;
+
+      return pixval;
+end function;

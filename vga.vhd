@@ -3,6 +3,9 @@ use IEEE.std_logic_1164.all;
 use IEEE.numeric_std.all;
 library UNISIM;
 use UNISIM.vcomponents.all;
+library work;
+use work.game_pkg.ALL;
+use work.sprite_pkg.ALL;
 
 entity vga is
 	port(
@@ -12,25 +15,75 @@ entity vga is
 		green: out   std_logic_vector(1 downto 0);
 		blue:  out   std_logic_vector(1 downto 0);
 		hsync: out   std_logic;
-		vsync: out   std_logic
+		vsync: out   std_logic;
+		btn:   in std_logic_vector(9 downto 0);
 	);
 end vga;
 
 architecture arch of vga is
-	signal clkfb:    std_logic;
-	signal clkfx:    std_logic;
-	signal hcount:   unsigned(9 downto 0);
-	signal vcount:   unsigned(9 downto 0);
-	signal blank:    std_logic;
-	signal frame:    std_logic;
-	signal obj1_red: std_logic_vector(1 downto 0);
-	signal obj1_grn: std_logic_vector(1 downto 0);
-	signal obj1_blu: std_logic_vector(1 downto 0);
-	signal obj_x: unsigned(9 downto 0) := to_unsigned(0,10);
-	signal obj_y: unsigned(9 downto 0) := to_unsigned(0,10);
-	signal obj_dirx: std_logic := '0'; -- start forward
-	signal obj_diry: std_logic := '0'; -- start forward
+    signal clkfb : std_logic;
+    signal clkfx : std_logic;
+    signal hcount : unsigned(9 downto 0);
+    signal vcount : unsigned(9 downto 0);
+    signal blank : std_logic;
+    signal frame : std_logic;
+
+    signal blocks : block_array;
+    signal gs : std_logic_vector(NUM_TILES-1 downto 0);
+    signal fs : std_logic_vector(NUM_TILES-1 downto 0);
+    signal bm : std_logic_vector(NUM_TILES-1 downto 0);
+
+    signal player_x : integer;
+    signal player_y : integer;
+    signal player_dir : direction_type;
+
+    -- Inventory signals
+    signal tnt_count : integer range 0 to 10;
+    signal pickaxe_count : integer range 0 to 10;
+    signal lives_count : integer range 0 to 10;
+    signal shield_count : integer range 0 to 10;
+    signal key_count : integer range 0 to 10;
+    signal gold_count : integer range 0 to 10;
+
+    component game is
+        port(
+            clk          : in std_logic;
+            btn          : in std_logic_vector(9 downto 0);
+            block_types  : out block_array;
+            game_state   : out std_logic_vector(NUM_TILES-1 downto 0);
+            flag_state   : out std_logic_vector(NUM_TILES-1 downto 0);
+            player_x     : out integer;
+            player_y     : out integer;
+            player_dir   : out direction_type;
+            tnt_count    : out integer range 0 to 10;
+            pickaxe_count: out integer range 0 to 10;
+            lives_count  : out integer range 0 to 10;
+            shield_count : out integer range 0 to 10;
+            key_count    : out integer range 0 to 10;
+            gold_count   : out integer range 0 to 10
+        );
+    end component;
+
 begin
+
+    game_inst : game
+	port map (
+		clk           => clk,
+		btn           => btn,
+		block_types   => blocks,
+		game_state    => gs,
+		flag_state    => fs,
+		player_x      => player_x,
+		player_y      => player_y,
+		player_dir    => player_dir,
+		tnt_count     => tnt_count,
+		pickaxe_count => pickaxe_count,
+		lives_count   => lives_count,
+		shield_count  => shield_count,
+		key_count     => key_count,
+		gold_count    => gold_count
+	);
+
 	tx<='1';
 
 	------------------------------------------------------------------
@@ -204,31 +257,167 @@ begin
 			
 	end process;
 
-	------------------------------------------------------------------
-	-- VGA output with blanking
-	------------------------------------------------------------------
-
-	-- red<=b"00" when blank='1' else obj1_red;
-	-- green<=b"00" when blank='1' else obj1_grn;
-	-- blue<=b"00" when blank='1' else obj1_blu;
-	process(hcount, vcount, obj_x, obj_y, blank)
+	process(all)
+		variable x, y : integer;
+		variable tile_x, tile_y : integer;
+		variable idx : integer;
+		variable item_idx  : integer;
+		variable item_x    : integer;
+		variable sprite_id : integer;
+		variable count_val : integer range 0 to 10;
+		variable char_to_draw : character;
+		variable char_px_x : integer range 0 to 14;
+		variable char_px_y : integer range 0 to 14;
+		variable sprite_x, sprite_y : integer;
+		variable pixval : sprite_color_t;
 	begin
-		-- Default: black
 		red   <= "00";
 		green <= "00";
 		blue  <= "00";
+		pixval := x"000";
 
 		if blank = '0' then
-			if (to_integer(hcount) >= to_integer(obj_x)) and
-			(to_integer(hcount) < to_integer(obj_x) + 8) and
-			(to_integer(vcount) >= to_integer(obj_y)) and
-			(to_integer(vcount) < to_integer(obj_y) + 8) then
+			x := to_integer(hcount);
+			y := to_integer(vcount);
 
-				-- Draw a red square
-				red   <= "11";
-				green <= "00";
-				blue  <= "00";
+			-- Brown background for bottom bar
+			if y >= 420 then
+
+				-- Brown background across the entire bar
+				pixval := SPRITE_PALETTE(7);
+
+				if x >= 10 and x < 610 and
+				y >= 442 and y < 457 then
+
+					item_idx := (x - 10) / 100;
+					item_x := (x - 10) mod 100;
+
+					-- Select inventory item
+					case item_idx is
+						when 0 =>
+							sprite_id := 14;
+							count_val := gold_count;
+
+						when 1 =>
+							sprite_id := 22;
+							count_val := shield_count;
+
+						when 2 =>
+							sprite_id := 23;
+							count_val := tnt_count;
+
+						when 3 =>
+							sprite_id := 15;
+							count_val := pickaxe_count;
+
+						when 4 =>
+							sprite_id := 21;
+							count_val := lives_count;
+
+						when 5 =>
+							sprite_id := 24;
+							count_val := key_count;
+
+						when others =>
+							sprite_id := 13;
+							count_val := 0;
+					end case;
+
+					-- Draw the 15x15 inventory icon
+					if item_x < 15 then
+
+						pixval := get_sprite_pixel(
+							sprite_id,
+							item_x,
+							y - 442,
+							NUM_TILES
+						);
+
+					-- Draw the count beside the icon
+					elsif item_x >= 20 and item_x < 50 then
+
+						char_px_x := (item_x - 20) mod 15;
+						char_px_y := y - 442;
+
+						if item_x < 35 then
+							char_to_draw := digit_char(count_val / 10);
+						else
+							char_to_draw := digit_char(count_val mod 10);
+						end if;
+
+						if big_char_on(char_to_draw, char_px_x, char_px_y) then
+							pixval := SPRITE_PALETTE(10);
+						end if;
+
+					end if;
+				end if;
+
+				-- Output color
+				red   <= pixval(11 downto 10);
+				green <= pixval(7 downto 6);
+				blue  <= pixval(3 downto 2);
+
+			-- Gray border
+			elsif x < GRID_START_X or
+			x >= GRID_START_X + GAME_WIDTH or
+			y < GRID_START_Y or
+			y >= GRID_START_Y + GAME_HEIGHT then
+
+				red   <= "10";
+				green <= "10";
+				blue  <= "10";
+
+			else
+				-- Find tile coordinates
+				tile_x := (x - GRID_START_X) / TILE_SIZE;
+				tile_y := (y - GRID_START_Y) / TILE_SIZE;
+
+				-- Convert to array index
+				idx := tile_y * GRID_WIDTH + tile_x;
+
+				-- Get sprite
+				if tile_x = player_x and tile_y = player_y then
+					case player_dir is
+						when UP =>
+							sprite_id := 0;
+						when DOWN =>
+							sprite_id := 4;
+						when RIGHT =>
+							sprite_id := 8;
+						when LEFT =>
+							sprite_id := 8; -- Until left-facing sprites are added
+					end case;
+				elsif gs(idx) = '1' then
+					sprite_id := block_sprite(blocks(idx));
+				else
+					sprite_id := HIDDEN_SPRITE;
+				end if;
+
+				-- Local pixel coordinates within tile
+				sprite_x := (x - GRID_START_X) mod TILE_SIZE;
+				sprite_y := (y - GRID_START_Y) mod TILE_SIZE;
+
+				-- Get pixel color (function looks up number using idx)
+				pixval := get_sprite_pixel(
+					sprite_id,
+					sprite_x,
+					sprite_y,
+					idx
+				);
+
+				-- Output RGB
+				red   <= pixval(11 downto 10);
+				green <= pixval(7 downto 6);
+				blue  <= pixval(3 downto 2);
 			end if;
+
 		end if;
 	end process;
-end arch;
+
+
+	-- 	function get_sprite_pixel(
+	--     sprite_id : integer;
+	--     x         : integer range 0 to 14;
+	--     y         : integer range 0 to 14;
+	--     number    : integer
+	-- ) return sprite_color_t is
