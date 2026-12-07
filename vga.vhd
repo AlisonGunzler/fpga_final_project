@@ -387,17 +387,27 @@ begin
 						when LEFT =>
 							sprite_id := 8; -- Until left-facing sprites are added
 					end case;
+
 				elsif gs(idx) = '1' then
-					sprite_id := block_sprite(blocks(idx));
+					sprite_id := 26; -- Mined: show empty floor
+
+				elsif fs(idx) = '1' then
+					sprite_id := 25; -- Flagged
+
 				else
-					sprite_id := HIDDEN_SPRITE;
+					sprite_id := block_sprite(blocks(idx));
 				end if;
 
 				-- Local pixel coordinates within tile
 				sprite_x := (x - GRID_START_X) mod TILE_SIZE;
 				sprite_y := (y - GRID_START_Y) mod TILE_SIZE;
 
-				-- Get pixel color (function looks up number using idx)
+				-- Only look up the tile's number when drawing floor
+				if sprite_id /= 26 then
+					idx := NUM_TILES;
+				end if;
+
+				-- Get pixel color
 				pixval := get_sprite_pixel(
 					sprite_id,
 					sprite_x,
