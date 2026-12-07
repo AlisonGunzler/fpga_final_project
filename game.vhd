@@ -33,6 +33,7 @@ architecture arch of game is
 	signal shovel_count: integer range 0 to 10 := 0; -- inventory
 	signal lives_count: integer range 0 to 10 := 0; -- inventory
 	signal shield_count: integer range 0 to 10 := 0; -- inventory
+	signal key_count: integer range 0 to 10 := 0; --inventory
 	signal tnt: std_logic := '0'; -- if selected by button
 	signal pickaxe: std_logic := '0'; -- if selected by button
 	signal shovel: std_logic := '0'; -- if selected by button
@@ -194,12 +195,16 @@ begin
 					when Pickaxe =>
 						-- logic for collecting pickaxe
 					when TNT =>
+						tnt_count <= tnt_count + 1;
 						-- logic for collecting tnt
 					when Lives =>
+						lives_count <= lives_count + 1;
 						-- logic for collecting lives
 					when Shield =>
+						shield_count <= shield_count + 1;
 						-- logic for collecting shield
 					when Key =>
+						key_count <= key_count + 1;
 						-- logic for collecting key
 					when Monster =>
 						-- logic for encountering monster
