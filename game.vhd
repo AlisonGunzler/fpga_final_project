@@ -88,9 +88,9 @@ begin
 			-- block_types(player_y * 42 + player_x) <= Player; -- we shouldnt have this bc it erases the contents of the array
 			if btn(0) = '1' then -- on/off button
 				-- TODO
-			if btn(1) = '1' then -- menu button
+			elsif btn(1) = '1' then -- menu button
 				-- TODO
-			if btn(2) = '1' then -- up button
+			elsif btn(2) = '1' then -- up button
 				player_dir <= Up; 
 				if player_y > 0 then
 					if can_move((player_y-1) * MAP_W + player_x) then
@@ -100,7 +100,7 @@ begin
 						next_loc <= (player_y-1) * MAP_W + player_x;
 					end
 				end if;
-			if btn(3) = '1' then -- down button	
+			elsif btn(3) = '1' then -- down button	
 				player_dir <= Down; 
 				if player_y < MAP_H-1 then
 					if can_move((player_y+1) * MAP_W + player_x) then
@@ -110,7 +110,7 @@ begin
 						next_loc <= (player_y+1) * MAP_W + player_x;
 					end if;
 				end if;
-			if btn(4) = '1' then -- left button
+			elsif btn(4) = '1' then -- left button
 				player_dir <= Left; 
 				if player_x > 0 then
 					if can_move(player_y * MAP_W + (player_x-1)) then
@@ -120,7 +120,7 @@ begin
 						next_loc <= player_y * MAP_W + (player_x-1);
 					end if;
 				end if;
-			if btn(5) = '1' then -- right button	
+			elsif btn(5) = '1' then -- right button	
 				player_dir <= Right; 
 				if player_x < MAP_W-1 then
 					if can_move(player_y * MAP_W + (player_x+1)) then
@@ -130,11 +130,11 @@ begin
 						next_loc <= player_y * MAP_W + (player_x+1);
 					end if;
 				end if;
-			if btn(6) = '1' then -- tnt button
+			elsif btn(6) = '1' then -- tnt button
 				--tnt_count <= tnt_count - 1; -- TODO fix case where ct = 0
 				tnt <= '1'; -- set tnt to be used in the next clock cycle
 				next_loc <= player_y * MAP_W + player_x; -- location of block to act on
-			if btn(7) = '1' then -- pickaxe button
+			elsif btn(7) = '1' then -- pickaxe button
 				pickaxe <= '1'; 
 				case player_dir is -- will affect direction they face
 					when Up => 
@@ -146,8 +146,7 @@ begin
 					when Left => 
 						next_loc <= player_y * MAP_W + (player_x-1);
 				end case;
-			end if;
-			if btn(8) = '1' then -- shovel button	
+			elsif btn(8) = '1' then -- shovel button	
 				--shovel_count <= shovel_count - 1;
 				shovel <= '1';
 				case player_dir is
@@ -160,8 +159,7 @@ begin
 					when Left => 
 						next_loc <= player_y * MAP_W + (player_x-1);
 				end case;
-			end if;
-			if btn(9) = '1' then -- flag button
+			elsif btn(9) = '1' then -- flag button
 				case player_dir is
 					when Up => 
 						if player_y > 0 then
