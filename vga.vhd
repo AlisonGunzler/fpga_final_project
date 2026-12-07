@@ -10,13 +10,13 @@ use work.sprite_pkg.ALL;
 entity vga is
 	port(
 		clk:   in    std_logic;
+		btn:   in    std_logic_vector(9 downto 0);
 		tx:    out   std_logic;
 		red:   out   std_logic_vector(1 downto 0);
 		green: out   std_logic_vector(1 downto 0);
 		blue:  out   std_logic_vector(1 downto 0);
 		hsync: out   std_logic;
-		vsync: out   std_logic;
-		btn:   in std_logic_vector(9 downto 0);
+		vsync: out   std_logic
 	);
 end vga;
 
@@ -31,7 +31,6 @@ architecture arch of vga is
     signal blocks : block_array;
     signal gs : std_logic_vector(NUM_TILES-1 downto 0);
     signal fs : std_logic_vector(NUM_TILES-1 downto 0);
-    signal bm : std_logic_vector(NUM_TILES-1 downto 0);
 
     signal player_x : integer;
     signal player_y : integer;
@@ -68,7 +67,7 @@ begin
 
     game_inst : game
 	port map (
-		clk           => clk,
+		clk           => clkfx,
 		btn           => btn,
 		block_types   => blocks,
 		game_state    => gs,
@@ -216,42 +215,6 @@ begin
 				frame<='1';
 			else
 				frame<='0';
-			end if;
-			if (hcount=to_unsigned(640,10)) and
-			(vcount=to_unsigned(479,10)) then
-	
-				if(obj_dirx = '0') then -- forward
-					if(obj_x < to_unsigned(632,10)) then
-						obj_x <= obj_x + 1;
-					else
-						obj_dirx <= '1';
-						obj_x <= obj_x - 1;
-					end if;
-				else
-					if(obj_x > to_unsigned(0,10)) then
-						obj_x <= obj_x - 1;
-					else
-						obj_dirx <= '0';
-						obj_x <= obj_x + 1;
-					end if;
-				end if;
-
-				if(obj_diry = '0') then -- forward
-					if(obj_y < to_unsigned(472,10)) then
-						obj_y <= obj_y + 1;
-					else
-						obj_diry <= '1';
-						obj_y <= obj_y - 1;
-					end if;
-				else
-					if(obj_y > to_unsigned(0,10)) then
-						obj_y <= obj_y - 1;
-					else
-						obj_diry <= '0';
-						obj_y <= obj_y + 1;
-					end if;
-				end if;
-
 			end if;
 		end if;
 			
