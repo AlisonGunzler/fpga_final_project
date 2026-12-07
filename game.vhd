@@ -30,7 +30,7 @@ architecture arch of game is
 	signal player_y: integer range 0 to MAP_H-1 := 0; -- y location of player (9 total)
 	signal player_dir: direction_type := Right; -- direction of player facing
 	signal tnt_count: integer range 0 to 10 := 0; -- inventory  -- TODO decide on max
-	signal shovel_count: integer range 0 to 10 := 0; -- inventory
+	signal pickaxe_count: integer range 0 to 10 := 0; -- inventory
 	signal lives_count: integer range 0 to 10 := 0; -- inventory
 	signal shield_count: integer range 0 to 10 := 0; -- inventory
 	signal key_count: integer range 0 to 10 := 0; --inventory
@@ -135,7 +135,7 @@ begin
 					end if;
 				end if;
 			if btn(6) = '1' then -- tnt button
-				tnt_count <= tnt_count - 1; -- TODO fix case where ct = 0
+				--tnt_count <= tnt_count - 1; -- TODO fix case where ct = 0
 				tnt <= '1'; -- set tnt to be used in the next clock cycle
 				next_loc <= player_y * MAP_W + player_x; -- location of block to act on
 			if btn(7) = '1' then -- pickaxe button
@@ -152,7 +152,7 @@ begin
 				end case;
 			end if;
 			if btn(8) = '1' then -- shovel button	
-				shovel_count <= shovel_count - 1;
+				--shovel_count <= shovel_count - 1;
 				shovel <= '1';
 				case player_dir is
 					when Up => 
@@ -195,8 +195,10 @@ begin
 				case block_types(next_loc) is
 					when Gold =>
 						-- logic for collecting gold
+						gold_count <= gold_count + 1;
 					when Pickaxe =>
 						-- logic for collecting pickaxe
+						pickaxe_count <= pickaxe_count + 1;
 					when TNT =>
 						tnt_count <= tnt_count + 1;
 						-- logic for collecting tnt
@@ -227,28 +229,20 @@ begin
 	begin
 		if rising_edge(clk) then
 			if tnt = '1' then
-				-- TNT explosion logic
-				for i in 0 to 2 loop -- loop over 3x3 square around player
-					for j in 0 to 2 loop
-						if (block_type((player_y + i - 1)*MAP_W + player_x + j - 1) = Monster
-							or block_type((player_y + i - 1)*MAP_W + player_x + j - 1) = Bomb) then
-							block_array((player_y + i - 1)*MAP_W + player_x + j - 1) <= Empty; -- turn bombs and monsters into empty
-						end if;
-						game_state((player_y + i - 1)*MAP_W + player_x + j - 1) <= '1'; -- interact w/ surrounding blocks
+				if tnt_count > 0 then
+					-- TNT explosion logic
+					for i in 0 to 2 loop -- loop over 3x3 square around player
+						for j in 0 to 2 loop
+							if (block_type((player_y + i - 1)*MAP_W + player_x + j - 1) = Monster
+								or block_type((player_y + i - 1)*MAP_W + player_x + j - 1) = Bomb) then
+									block_array((player_y + i - 1)*MAP_W + player_x + j - 1) <= Empty; -- turn bombs and monsters into empty
+							end if;
+							game_state((player_y + i - 1)*MAP_W + player_x + j - 1) <= '1'; -- interact w/ surrounding blocks
+						end loop;
 					end loop;
-				end loop;
-				
-				tnt_count <= tnt_count - 1; -- lose 1 tnt
-				tnt <= '0'; --unselect tnt
-			end if;
-		end if;
-	end process;
-
-	process(clk) -- if shovel is selected
-	begin
-		if rising_edge(clk) then
-			if shovel = '1' then
-				-- Shovel logic
+					tnt_count <= tnt_count - 1; -- lose 1 tnt
+				end if;
+				tnt <= '0';
 			end if;
 		end if;
 	end process;
@@ -256,13 +250,32 @@ begin
 	process(clk) -- if pickaxe is selected
 	begin
 		if rising_edge(clk) then
-			if pickaxe = '1' then
-				-- Pickaxe logic
+			if pickaxe = '1' then -- if pickaxe is selected
+				if pickaxe_count > 0 then -- if player has enough pickaxes
+					-- pickaxe logic
+					if (game_state(next_loc) = '0' and block_type(next_loc) = Boulder) then -- if next loc is unvisited and a boulder
+						game_state(next_loc) = '1'; -- pickaxe that boulder
+						pickaxe_count <= pickaxe_count - 1; -- lose a pickaxe
+					end if;
+				end if;
+				pickaxe <= '0'; --unselect pickaxe
 			end if;
 		end if;
 	end process;
 
-	mine_delay <= shovel or tnt or pickaxe; -- TODO delay this???
+	process(clk) -- if shovel is selected
+	begin
+		if rising_edge(clk) then
+			if shovel = '1' then -- if shovel is selected
+				if (game_state(next_loc) = '0' and (block_type(next_loc) = Bomb or block_type(next_loc) = Empty)) then -- if next loc is unvisited and either a bomb or empty
+					game_state(next_loc) = '1'; -- uncover
+				end if;
+				shovel <= '0'; --unselect
+			end if;
+		end if;
+	end process;
+
+	mine_delay <= shovel or tnt or pickaxe; -- TODO delay this??? done
 	mine <= mine_delay;
 
 	process(clk)
@@ -270,6 +283,7 @@ begin
 		if rising_edge(clk) then
 			if mine = '1' then
 				-- logic for mining a block
+				-- specifically, make sure flood fill runs here.
 			end if;
 		end if;
 	end process;
