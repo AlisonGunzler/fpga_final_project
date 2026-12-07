@@ -34,10 +34,13 @@ architecture arch of game is
 	signal lives_count: integer range 0 to 10 := 0; -- inventory
 	signal shield_count: integer range 0 to 10 := 0; -- inventory
 	signal key_count: integer range 0 to 10 := 0; --inventory
+	signal gold_count: integer range 0 to 10 := 0; --inventory
 	signal tnt: std_logic := '0'; -- if selected by button
 	signal pickaxe: std_logic := '0'; -- if selected by button
 	signal shovel: std_logic := '0'; -- if selected by button
 	signal step: std_logic := '0'; -- if selected by button
+	signal mine: std_logic := '0'; -- if we are currently mining
+	signal mine_delay: std_logic := '0'; -- for one clock cycle delay for mine
 	signal next_loc: integer range 0 to NUM_TILES-1 := 0; -- location of location to act on 
 
 	-- created a function as this is used 4 times. Checks whether the block at a location can be moved into by the player. Returns true if the block is moveable, false otherwise.
@@ -236,6 +239,7 @@ begin
 				end loop;
 				
 				tnt_count <= tnt_count - 1; -- lose 1 tnt
+				tnt <= '0'; --unselect tnt
 			end if;
 		end if;
 	end process;
@@ -258,7 +262,8 @@ begin
 		end if;
 	end process;
 
-	mine <= shovel or tnt or pickaxe -- TODO delay this???
+	mine_delay <= shovel or tnt or pickaxe; -- TODO delay this???
+	mine <= mine_delay;
 
 	process(clk)
 	begin 
