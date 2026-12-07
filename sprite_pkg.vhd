@@ -185,7 +185,7 @@ function get_sprite_pixel(
 
       -- Display bomb number if present
       if idx >= 0 and idx < NUM_TILES then
-          if bm(idx) = '1' then
+          if bomb_array(idx) = '1' then
               if big_char_on('1', x, y) then
                   pixval := SPRITE_PALETTE(2);
               end if;
