@@ -111,6 +111,9 @@ package game_pkg is
   constant TILE_ARR_WIDTH : integer := 42;
   constant TILE_ARR_HEIGHT : integer := 16;
 
+  constant MAP_WIDTH : integer := TILE_ARR_WIDTH;
+  constant MAP_HEIGHT : integer := TILE_ARR_HEIGHT; 
+
 end package;
 
 package body game_pkg is
