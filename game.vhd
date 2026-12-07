@@ -79,17 +79,13 @@ architecture arch of game is
 	
 begin
 
-	signal block_types : block_array := (others => Empty); -- what type of block is at each location, default to empty
-	signal game_state: std_logic_vector(NUM_TILES-1 downto 0) := (others => '0'); -- 9 by 29 blocks (1 or 0), whether a block has been interacted with
-	signal flag_state: std_logic_vector(NUM_TILES-1 downto 0) := (others => '0'); -- game_state but for flagging
-
 	game_state(player_y * 42 + player_x) <= '1'; -- set block at player location to interacted with
 	
 	-- TODO more presetting, create arrays for levels, button debouncing
 	process(clk)
 	begin
-		block_types(player_y * 42 + player_x) <= Player;
 		if rising_edge(clk) then
+			-- block_types(player_y * 42 + player_x) <= Player; -- we shouldnt have this bc it erases the contents of the array
 			if btn(0) = '1' then -- on/off button
 				-- TODO
 			if btn(1) = '1' then -- menu button
@@ -233,9 +229,9 @@ begin
 					-- TNT explosion logic
 					for i in 0 to 2 loop -- loop over 3x3 square around player
 						for j in 0 to 2 loop
-							if (block_type((player_y + i - 1)*MAP_W + player_x + j - 1) = Monster
-								or block_type((player_y + i - 1)*MAP_W + player_x + j - 1) = Bomb) then
-									block_array((player_y + i - 1)*MAP_W + player_x + j - 1) <= Empty; -- turn bombs and monsters into empty
+							if (block_types((player_y + i - 1)*MAP_W + player_x + j - 1) = Monster
+								or block_types((player_y + i - 1)*MAP_W + player_x + j - 1) = Bomb) then
+									block_types((player_y + i - 1)*MAP_W + player_x + j - 1) <= Empty; -- turn bombs and monsters into empty
 							end if;
 							game_state((player_y + i - 1)*MAP_W + player_x + j - 1) <= '1'; -- interact w/ surrounding blocks
 						end loop;
@@ -253,8 +249,8 @@ begin
 			if pickaxe = '1' then -- if pickaxe is selected
 				if pickaxe_count > 0 then -- if player has enough pickaxes
 					-- pickaxe logic
-					if (game_state(next_loc) = '0' and block_type(next_loc) = Boulder) then -- if next loc is unvisited and a boulder
-						game_state(next_loc) = '1'; -- pickaxe that boulder
+					if (game_state(next_loc) = '0' and block_types(next_loc) = Boulder) then -- if next loc is unvisited and a boulder
+						game_state(next_loc) <= '1'; -- pickaxe that boulder
 						pickaxe_count <= pickaxe_count - 1; -- lose a pickaxe
 					end if;
 				end if;
@@ -267,16 +263,21 @@ begin
 	begin
 		if rising_edge(clk) then
 			if shovel = '1' then -- if shovel is selected
-				if (game_state(next_loc) = '0' and (block_type(next_loc) = Bomb or block_type(next_loc) = Empty)) then -- if next loc is unvisited and either a bomb or empty
-					game_state(next_loc) = '1'; -- uncover
+				if (game_state(next_loc) = '0' and (block_types(next_loc) = Bomb or block_types(next_loc) = Empty)) then -- if next loc is unvisited and either a bomb or empty
+					game_state(next_loc) <= '1'; -- uncover
 				end if;
 				shovel <= '0'; --unselect
 			end if;
 		end if;
 	end process;
 
-	mine_delay <= shovel or tnt or pickaxe; -- TODO delay this??? done
-	mine <= mine_delay;
+	process(clk)
+	begin
+		if rising_edge(clk) then
+			mine_delay <= shovel or tnt or pickaxe; -- TODO delay this??? done
+			mine <= mine_delay;
+		end if;
+	end process;
 
 	process(clk)
 	begin 
