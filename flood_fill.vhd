@@ -43,7 +43,7 @@ begin
         end if;
         for y_o in -1 to 1 loop
           for x_o in -1 to 1 loop
-            if (x_o /= 0 or oy /= 0) and x + x_o >= 0 and x + x_o < MAP_W and 
+            if (x_o /= 0 or y_o /= 0) and x + x_o >= 0 and x + x_o < MAP_W and 
             y + y_o >= 0 and y + y_o < MAP_H then
               if block_types((y + y_o) * MAP_W + (x + x_o)) = Bomb then
                 z := '0';
