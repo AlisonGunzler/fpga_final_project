@@ -11,7 +11,6 @@ use work.game_pkg.all;
 
 package sprite_pkg is
   -- sprite info and functions for alpha-numeric characters
-  constant level : integer := 1;
   subtype alphanum_t is std_logic_vector(0 to 34);
   function alphanum5x7(c : character) return alphanum_t;
   function big_char_on(c : character; x, y : integer range 0 to 14) return boolean;
@@ -42,7 +41,7 @@ package sprite_pkg is
   -- the various sprites we want
   constant NUM_SPRITES : integer := 27;
 
-  type rom_t is array (0 to NUM_SPRITES * 256 - 1) of integer range 0 to 15;
+  type rom_t is array (0 to NUM_SPRITES * SPRITE_SIZE * SPRITE_SIZE - 1) of integer range 0 to 15;
   constant ROM : rom_t := (
     -- 0: MINER_UP_IDLE (miner standing up)
     0,0,1,1,1,1,1,1,1,0,0,0,0,0,0,
@@ -603,6 +602,7 @@ package body sprite_pkg is
       when Lives => return LIFE_SPRITE;
       when Shield => return SHIELD_SPRITE;
       when Key => return KEY_SPRITE;
+      when others => return FLOOR_SPRITE;
     end case;
   end function;
 
@@ -624,8 +624,8 @@ package body sprite_pkg is
 
         -- Display bomb number if present
         if idx >= 0 and idx < NUM_TILES then
-            if bomb_map(level)(idx) > 0 then
-                if big_char_on(character'val(character'pos('0') + bomb_map(level)(idx)), x, y) then
+            if bomb_map(level)(idx) >= 1 and bomb_map(level)(idx) <= 8 then
+                if big_char_on(digit_char(bomb_map(level)(idx)), x, y) then
                     pixval := SPRITE_PALETTE(2);
                 end if;
             end if;
@@ -634,4 +634,3 @@ package body sprite_pkg is
         return pixval;
   end function;
 end package body;
-
