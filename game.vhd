@@ -12,17 +12,17 @@ entity game is
         -- red:   out   std_logic_vector(2457599 downto 0); -- red values for each pixel in the frame (0-255)
         -- green: out   std_logic_vector(2457599 downto 0); -- green values for each pixel in the frame (0-255)
         -- blue:  out   std_logic_vector(2457599 downto 0); -- blue values for each pixel in the frame (0-255)
-        block_types_o : out block_array;
-        game_state_o  : out std_logic_vector(NUM_TILES-1 downto 0);
-        flag_state_o  : out std_logic_vector(NUM_TILES-1 downto 0);
-        player_x_o : out integer;
-        player_y_o : out integer;
-        player_dir_o : out direction_type;
-        tnt_count_o: out integer range 0 to 10 := 0; -- inventory  -- TODO decide on max
-        pickaxe_count_o: out integer range 0 to 10 := 0; -- inventory
-        lives_count_o: out integer range 0 to 10 := 0; -- inventory
-        shield_count_o: out integer range 0 to 10 := 0; -- inventory
-        key_count_o: out integer range 0 to 10 := 0; --inventory
+    block_types_o : out block_array;
+    game_state_o  : out std_logic_vector(NUM_TILES-1 downto 0);
+    flag_state_o  : out std_logic_vector(NUM_TILES-1 downto 0);
+    player_x_o : out integer;
+    player_y_o : out integer;
+    player_dir_o : out direction_type;
+    tnt_count_o: out integer range 0 to 10 := 0; -- inventory  -- TODO decide on max
+    pickaxe_count_o: out integer range 0 to 10 := 0; -- inventory
+    lives_count_o: out integer range 0 to 10 := 0; -- inventory
+    shield_count_o: out integer range 0 to 10 := 0; -- inventory
+    key_count_o: out integer range 0 to 10 := 0; --inventory
         gold_count_o: out integer range 0 to 10 := 0; --inventory
         onoff: out std_logic
     );
@@ -63,6 +63,7 @@ architecture arch of game is
     signal dead : std_logic := '0';
     signal start : std_logic := '0';
     signal flood_done : std_logic := '0';
+    signal flood_done_d : std_logic := '0';
 
     -- created a function as this is used 4 times. Checks whether the block at a location can be moved into by the player. Returns true if the block is moveable, false otherwise.
     impure function can_move(location : integer) return boolean is
@@ -121,18 +122,19 @@ begin
     --game_state(player_y * 42 + player_x) <= '1'; -- set block at player location to interacted with
     -- TODO more presetting, create arrays for levels, button debouncing
 
-    flood_fill_inst : flood_fill port map (clk=>clk, start=>start, block_types=>block_types, 
-                                           game_state=>revealed_in, new_game_state=>revealed_out, 
-                                           flood_done=>done
+    flood_fill_inst : flood_fill port map (clk=>clk, start=>start, block_types=>block_types,
+                                           revealed_in=>game_state, revealed_out=>new_game_state,
+                                           done=>flood_done
                                           );
-
-    if (flood_done) then
-        game_state <= new_game_state;
-    end if;
         
     process(clk)
     begin
         if rising_edge(clk) then
+            -- copy the flood fill result once, on the clock its done goes high
+            flood_done_d <= flood_done;
+            if flood_done = '1' and flood_done_d = '0' then
+                game_state <= new_game_state;
+            end if;
             -- block_types(player_y * 42 + player_x) <= Player; -- we shouldnt have this bc it erases the contents of the array
             if btn(0) = '1' then -- on/off button
                 onoff <= '1';
@@ -302,13 +304,12 @@ begin
                 shovel <= '0'; --unselect
             end if;
 
-            mine <= tnt_sel or pickaxe_sel or shovel; -- don't need mine delay now, it's automatically delayed bc clocked process
-            
-            if mine = '1' then
-                start <= '1';
-            end if;
+            mine <= tnt_sel or pickaxe_sel or shovel;
+            start <= mine;
         end if;
-        block_types_o   <= block_types;
+    end process;
+
+    block_types_o   <= block_types;
         game_state_o    <= game_state;
         flag_state_o    <= flag_state;
         player_x_o      <= player_x;
@@ -319,8 +320,7 @@ begin
         lives_count_o   <= lives_count;
         shield_count_o  <= shield_count;
         key_count_o     <= key_count;
-        gold_count_o    <= gold_count;
-    end process;    
+    gold_count_o    <= gold_count;
 
     --process(clk)
     --begin
@@ -496,6 +496,3 @@ begin
     -- end process;
 
 end architecture;
-
-    
-
