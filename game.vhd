@@ -225,7 +225,11 @@ begin
                         key_count <= key_count + 1;
                         -- logic for collecting key
                     when Monster =>
-                        -- logic for encountering monster
+                        if (lives_count > 1) then
+                            lives_count <= lives_count - 1;
+                        else
+                            dead <= '1';
+                        end if;
                     when Door =>
                         -- logic for opening door
                     when Tunnel =>
