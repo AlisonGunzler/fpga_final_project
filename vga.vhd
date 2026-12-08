@@ -49,18 +49,18 @@ architecture arch of vga is
         port(
             clk          : in std_logic;
             btn          : in std_logic_vector(9 downto 0);
-            block_types  : out block_array;
-            game_state   : out std_logic_vector(NUM_TILES-1 downto 0);
-            flag_state   : out std_logic_vector(NUM_TILES-1 downto 0);
-            player_x     : out integer;
-            player_y     : out integer;
-            player_dir   : out direction_type;
-            tnt_count    : out integer range 0 to 10;
-            pickaxe_count: out integer range 0 to 10;
-            lives_count  : out integer range 0 to 10;
-            shield_count : out integer range 0 to 10;
-            key_count    : out integer range 0 to 10;
-            gold_count   : out integer range 0 to 10;
+            block_types_o  : out block_array;
+            game_state_o   : out std_logic_vector(NUM_TILES-1 downto 0);
+            flag_state_o   : out std_logic_vector(NUM_TILES-1 downto 0);
+            player_x_o     : out integer;
+            player_y_o     : out integer;
+            player_dir_o   : out direction_type;
+            tnt_count_o    : out integer range 0 to 10;
+            pickaxe_count_o: out integer range 0 to 10;
+            lives_count_o  : out integer range 0 to 10;
+            shield_count_o : out integer range 0 to 10;
+            key_count_o    : out integer range 0 to 10;
+            gold_count_o   : out integer range 0 to 10;
 			onoff		 : out std_logic
         );
     end component;
@@ -71,18 +71,18 @@ begin
 	port map (
 		clk           => clkfx,
 		btn           => btn,
-		block_types   => blocks,
-		game_state    => gs,
-		flag_state    => fs,
-		player_x      => player_x,
-		player_y      => player_y,
-		player_dir    => player_dir,
-		tnt_count     => tnt_count,
-		pickaxe_count => pickaxe_count,
-		lives_count   => lives_count,
-		shield_count  => shield_count,
-		key_count     => key_count,
-		gold_count    => gold_count,
+		block_types_o   => blocks,
+		game_state_o    => gs,
+		flag_state_o    => fs,
+		player_x_o      => player_x,
+		player_y_o      => player_y,
+		player_dir_o    => player_dir,
+		tnt_count_o     => tnt_count,
+		pickaxe_count_o => pickaxe_count,
+		lives_count_o   => lives_count,
+		shield_count_o  => shield_count,
+		key_count_o     => key_count,
+		gold_count_o    => gold_count,
 		onoff 		  => onoff
 	);
 
@@ -389,7 +389,7 @@ begin
 
 		end if;
 	end process;
-end arch;
+
 
 	-- 	function get_sprite_pixel(
 	--     sprite_id : integer;
@@ -397,3 +397,5 @@ end arch;
 	--     y         : integer range 0 to 14;
 	--     number    : integer
 	-- ) return sprite_color_t is
+
+end arch;
