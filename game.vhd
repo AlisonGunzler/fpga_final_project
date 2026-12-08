@@ -6,25 +6,29 @@ library work;
 use work.game_pkg.ALL;
 
 entity game is
+    generic(
+        -- a button must hold steady this many clocks to count (25.2 MHz: 10 ms)
+        DEBOUNCE_CYCLES : integer := 252000
+    );
     port(
         clk:   in    std_logic;
         btn:   in    std_logic_vector(9 downto 0); -- (on/off, menu, up, down, left, right, tnt, pickaxe, shovel, flag)
         -- red:   out   std_logic_vector(2457599 downto 0); -- red values for each pixel in the frame (0-255)
         -- green: out   std_logic_vector(2457599 downto 0); -- green values for each pixel in the frame (0-255)
         -- blue:  out   std_logic_vector(2457599 downto 0); -- blue values for each pixel in the frame (0-255)
-    block_types_o : out block_array;
-    game_state_o  : out std_logic_vector(NUM_TILES-1 downto 0);
-    flag_state_o  : out std_logic_vector(NUM_TILES-1 downto 0);
-    player_x_o : out integer;
-    player_y_o : out integer;
-    player_dir_o : out direction_type;
-    tnt_count_o: out integer range 0 to 10 := 0; -- inventory  -- TODO decide on max
-    pickaxe_count_o: out integer range 0 to 10 := 0; -- inventory
-    lives_count_o: out integer range 0 to 10 := 0; -- inventory
-    shield_count_o: out integer range 0 to 10 := 0; -- inventory
-    key_count_o: out integer range 0 to 10 := 0; --inventory
+        block_types_o : out block_array;
+        game_state_o  : out std_logic_vector(NUM_TILES-1 downto 0);
+        flag_state_o  : out std_logic_vector(NUM_TILES-1 downto 0);
+        player_x_o : out integer;
+        player_y_o : out integer;
+        player_dir_o : out direction_type;
+        tnt_count_o: out integer range 0 to 10 := 0; -- inventory  -- TODO decide on max
+        pickaxe_count_o: out integer range 0 to 10 := 0; -- inventory
+        lives_count_o: out integer range 0 to 10 := 0; -- inventory
+        shield_count_o: out integer range 0 to 10 := 0; -- inventory
+        key_count_o: out integer range 0 to 10 := 0; --inventory
         gold_count_o: out integer range 0 to 10 := 0; --inventory
-        onoff: out std_logic
+        onoff: out std_logic := '0'
     );
 end game;
 
@@ -41,9 +45,9 @@ architecture arch of game is
     end component;
     
     signal block_types : block_array := (others => Empty); -- what type of block is at each location, default to empty
-    signal game_state  : std_logic_vector(NUM_TILES-1 downto 0);
+    signal game_state  : std_logic_vector(NUM_TILES-1 downto 0) := (others => '0');
     signal new_game_state : std_logic_vector(NUM_TILES-1 downto 0);
-    signal flag_state  : std_logic_vector(NUM_TILES-1 downto 0);
+    signal flag_state  : std_logic_vector(NUM_TILES-1 downto 0) := (others => '0');
     signal player_x: integer range 0 to MAP_W-1 := 0; -- x location of player (42 total)
     signal player_y: integer range 0 to MAP_H-1 := 0; -- y location of player (16 total)
     signal player_dir: direction_type := Right; -- direction of player facing
@@ -64,6 +68,17 @@ architecture arch of game is
     signal start : std_logic := '0';
     signal flood_done : std_logic := '0';
     signal flood_done_d : std_logic := '0';
+
+    -- level loading: '1' at power-up and when the on/off button is pressed
+    signal need_load  : std_logic := '1';
+    signal load_flood : std_logic := '0'; -- run the flood fill from the start tile once loaded
+
+    -- buttons: synchronized, debounced, and turned into one-clock "press" pulses
+    type count_array is array(0 to 9) of integer range 0 to DEBOUNCE_CYCLES;
+    signal btn_sync1, btn_sync2 : std_logic_vector(9 downto 0) := (others => '0');
+    signal btn_stable : std_logic_vector(9 downto 0) := (others => '0');
+    signal btn_count  : count_array := (others => 0);
+    signal press      : std_logic_vector(9 downto 0) := (others => '0');
 
     -- created a function as this is used 4 times. Checks whether the block at a location can be moved into by the player. Returns true if the block is moveable, false otherwise.
     impure function can_move(location : integer) return boolean is
@@ -127,6 +142,31 @@ begin
                                            done=>flood_done
                                           );
         
+    -- debounce: a button only changes state after it has read the same value for
+    -- DEBOUNCE_CYCLES clocks in a row; press(i) is '1' for one clock when button i
+    -- goes from released to pressed, so holding a button acts only once
+    debounce : process(clk)
+    begin
+        if rising_edge(clk) then
+            btn_sync1 <= btn;          -- two flip-flops: buttons aren't synced to clk
+            btn_sync2 <= btn_sync1;
+            press <= (others => '0');
+            for i in 0 to 9 loop
+                if btn_sync2(i) = btn_stable(i) then
+                    btn_count(i) <= 0;
+                elsif btn_count(i) = DEBOUNCE_CYCLES - 1 then
+                    btn_count(i) <= 0;
+                    btn_stable(i) <= btn_sync2(i);
+                    if btn_sync2(i) = '1' then
+                        press(i) <= '1';
+                    end if;
+                else
+                    btn_count(i) <= btn_count(i) + 1;
+                end if;
+            end loop;
+        end if;
+    end process;
+
     process(clk)
     begin
         if rising_edge(clk) then
@@ -136,11 +176,12 @@ begin
                 game_state <= new_game_state;
             end if;
             -- block_types(player_y * 42 + player_x) <= Player; -- we shouldnt have this bc it erases the contents of the array
-            if btn(0) = '1' then -- on/off button
+            if press(0) = '1' then -- on/off button: turn on and start the level fresh
                 onoff <= '1';
-            elsif btn(1) = '1' then -- menu button
+                need_load <= '1';
+            elsif press(1) = '1' then -- menu button
                 onoff <= '0';
-            elsif btn(2) = '1' then -- up button
+            elsif press(2) = '1' then -- up button
                 player_dir <= Up; 
                 if player_y > 0 then
                     if can_move((player_y-1) * MAP_W + player_x) then
@@ -150,7 +191,7 @@ begin
                         next_loc <= (player_y-1) * MAP_W + player_x;
                     end if;
                 end if;
-            elsif btn(3) = '1' then -- down button  
+            elsif press(3) = '1' then -- down button  
                 player_dir <= Down; 
                 if player_y < MAP_H-1 then
                     if can_move((player_y+1) * MAP_W + player_x) then
@@ -160,7 +201,7 @@ begin
                         next_loc <= (player_y+1) * MAP_W + player_x;
                     end if;
                 end if;
-            elsif btn(4) = '1' then -- left button
+            elsif press(4) = '1' then -- left button
                 player_dir <= Left; 
                 if player_x > 0 then
                     if can_move(player_y * MAP_W + (player_x-1)) then
@@ -170,7 +211,7 @@ begin
                         next_loc <= player_y * MAP_W + (player_x-1);
                     end if;
                 end if;
-            elsif btn(5) = '1' then -- right button 
+            elsif press(5) = '1' then -- right button 
                 player_dir <= Right; 
                 if player_x < MAP_W-1 then
                     if can_move(player_y * MAP_W + (player_x+1)) then
@@ -180,11 +221,11 @@ begin
                         next_loc <= player_y * MAP_W + (player_x+1);
                     end if;
                 end if;
-            elsif btn(6) = '1' then -- tnt button
+            elsif press(6) = '1' then -- tnt button
                 --tnt_count <= tnt_count - 1; -- TODO fix case where ct = 0
                 tnt_sel <= '1'; -- set tnt to be used in the next clock cycle
                 next_loc <= player_y * MAP_W + player_x; -- location of block to act on
-            elsif btn(7) = '1' then -- pickaxe button
+            elsif press(7) = '1' then -- pickaxe button
                 pickaxe_sel <= '1'; 
                 case player_dir is -- will affect direction they face
                     when Up => 
@@ -196,7 +237,7 @@ begin
                     when Left => 
                         next_loc <= player_y * MAP_W + (player_x-1);
                 end case;
-            elsif btn(8) = '1' then -- shovel button    
+            elsif press(8) = '1' then -- shovel button    
                 --shovel_count <= shovel_count - 1;
                 shovel <= '1';
                 case player_dir is
@@ -209,7 +250,7 @@ begin
                     when Left => 
                         next_loc <= player_y * MAP_W + (player_x-1);
                 end case;
-            elsif btn(9) = '1' then -- flag button
+            elsif press(9) = '1' then -- flag button
                 case player_dir is
                     when Up => 
                         if player_y > 0 then
@@ -235,20 +276,26 @@ begin
                     when Gold =>
                         -- logic for collecting gold
                         gold_count <= gold_count + 1;
+                        block_types(next_loc) <= Empty; -- picked up
                     when Pickaxe =>
                         -- logic for collecting pickaxe
                         pickaxe_count <= pickaxe_count + 1;
+                        block_types(next_loc) <= Empty;
                     when TNT =>
                         tnt_count <= tnt_count + 1;
+                        block_types(next_loc) <= Empty;
                         -- logic for collecting tnt
                     when Lives =>
                         lives_count <= lives_count + 1;
+                        block_types(next_loc) <= Empty;
                         -- logic for collecting lives
                     when Shield =>
                         shield_count <= shield_count + 1;
+                        block_types(next_loc) <= Empty;
                         -- logic for collecting shield
                     when Key =>
                         key_count <= key_count + 1;
+                        block_types(next_loc) <= Empty;
                         -- logic for collecting key
                     when Monster =>
                         if (lives_count > 1) then
@@ -304,8 +351,28 @@ begin
                 shovel <= '0'; --unselect
             end if;
 
-            mine <= tnt_sel or pickaxe_sel or shovel;
-            start <= mine;
+            mine <= tnt_sel or pickaxe_sel or shovel or load_flood; -- don't need mine delay now, it's automatically delayed bc clocked process
+            
+            start <= mine;   -- one-clock pulse
+
+            -- load the level: map, start position, nothing dug or flagged, empty
+            -- inventory; then reveal the start tile and flood fill from it
+            load_flood <= '0';
+            if need_load = '1' then
+                block_types <= level_map(level);
+                player_x <= level_start_x(level);
+                player_y <= level_start_y(level);
+                player_dir <= Right;
+                game_state <= (others => '0');
+                game_state(level_start_y(level) * MAP_W + level_start_x(level)) <= '1';
+                flag_state <= (others => '0');
+                tnt_count <= 0; pickaxe_count <= 0; lives_count <= 0;
+                shield_count <= 0; key_count <= 0; gold_count <= 0;
+                step <= '0'; tnt_sel <= '0'; pickaxe_sel <= '0'; shovel <= '0';
+                dead <= '0';
+                need_load <= '0';
+                load_flood <= '1';
+            end if;
         end if;
     end process;
 
@@ -496,3 +563,6 @@ begin
     -- end process;
 
 end architecture;
+
+    
+
