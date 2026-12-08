@@ -33,20 +33,20 @@ entity game is
 end game;
 
 architecture arch of game is
-    component flood_fill is
-        port(
-            clk : in  std_logic;
-            start : in  std_logic;
-            block_types : in  block_array;
-            revealed_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- game state
-            revealed_out : out std_logic_vector(NUM_TILES - 1 downto 0); -- new game state
-            done : out std_logic -- '1' when finished
-        );
-    end component;
+    -- component flood_fill is
+    --     port(
+    --         clk : in  std_logic;
+    --         start : in  std_logic;
+    --         block_types : in  block_array;
+    --         revealed_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- game state
+    --         revealed_out : out std_logic_vector(NUM_TILES - 1 downto 0); -- new game state
+    --         done : out std_logic -- '1' when finished
+    --     );
+    -- end component;
     
     signal block_types : block_array := (others => Empty); -- what type of block is at each location, default to empty
     signal game_state  : std_logic_vector(NUM_TILES-1 downto 0) := (others => '0');
-    signal new_game_state : std_logic_vector(NUM_TILES-1 downto 0);
+    -- signal new_game_state : std_logic_vector(NUM_TILES-1 downto 0);
     signal flag_state  : std_logic_vector(NUM_TILES-1 downto 0) := (others => '0');
     signal player_x: integer range 0 to MAP_W-1 := 0; -- x location of player (42 total)
     signal player_y: integer range 0 to MAP_H-1 := 0; -- y location of player (16 total)
@@ -65,9 +65,9 @@ architecture arch of game is
     signal mine_delay: std_logic := '0'; -- for one clock cycle delay for mine
     signal next_loc: integer range 0 to NUM_TILES-1 := 0; -- location of location to act on 
     signal dead : std_logic := '0';
-    signal start : std_logic := '0';
-    signal flood_done : std_logic := '0';
-    signal flood_done_d : std_logic := '0';
+    -- signal start : std_logic := '0';
+    -- signal flood_done : std_logic := '0';
+    -- signal flood_done_d : std_logic := '0';
 
     -- level loading: '1' at power-up and when the on/off button is pressed
     signal need_load  : std_logic := '1';
@@ -137,10 +137,10 @@ begin
     --game_state(player_y * 42 + player_x) <= '1'; -- set block at player location to interacted with
     -- TODO more presetting, create arrays for levels, button debouncing
 
-    flood_fill_inst : flood_fill port map (clk=>clk, start=>start, block_types=>block_types,
-                                           revealed_in=>game_state, revealed_out=>new_game_state,
-                                           done=>flood_done
-                                          );
+    -- flood_fill_inst : flood_fill port map (clk=>clk, start=>start, block_types=>block_types,
+    --                                        revealed_in=>game_state, revealed_out=>new_game_state,
+    --                                        done=>flood_done
+    --                                       );
         
     -- debounce: a button only changes state after it has read the same value for
     -- DEBOUNCE_CYCLES clocks in a row; press(i) is '1' for one clock when button i
@@ -171,10 +171,10 @@ begin
     begin
         if rising_edge(clk) then
             -- copy the flood fill result once, on the clock its done goes high
-            flood_done_d <= flood_done;
-            if flood_done = '1' and flood_done_d = '0' then
-                game_state <= new_game_state;
-            end if;
+            -- flood_done_d <= flood_done;
+            -- if flood_done = '1' and flood_done_d = '0' then
+            --     game_state <= new_game_state;
+            -- end if;
             -- block_types(player_y * 42 + player_x) <= Player; -- we shouldnt have this bc it erases the contents of the array
             if press(0) = '1' then -- on/off button: turn on and start the level fresh
                 onoff <= '1';
@@ -353,7 +353,7 @@ begin
 
             mine <= tnt_sel or pickaxe_sel or shovel or load_flood; -- don't need mine delay now, it's automatically delayed bc clocked process
             
-            start <= mine;   -- one-clock pulse
+            -- start <= mine;   -- one-clock pulse
 
             -- load the level: map, start position, nothing dug or flagged, empty
             -- inventory; then reveal the start tile and flood fill from it
