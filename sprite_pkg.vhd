@@ -480,7 +480,8 @@ package sprite_pkg is
   function get_sprite_pixel(
     sprite_id : integer;
     x         : integer range 0 to 14;
-    y         : integer range 0 to 14
+    y         : integer range 0 to 14;
+    idx       : integer
   ) return sprite_color_t;
 
   -- which sprite to draw for each block type
