@@ -11,6 +11,7 @@ use work.game_pkg.all;
 
 package sprite_pkg is
   -- sprite info and functions for alpha-numeric characters
+  constant level : integer := 1;
   subtype alphanum_t is std_logic_vector(0 to 34);
   function alphanum5x7(c : character) return alphanum_t;
   function big_char_on(c : character; x, y : integer range 0 to 14) return boolean;
