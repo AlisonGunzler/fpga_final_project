@@ -60,8 +60,8 @@ architecture arch of vga is
             lives_count  : out integer range 0 to 10;
             shield_count : out integer range 0 to 10;
             key_count    : out integer range 0 to 10;
-            gold_count   : out integer range 0 to 10
-			onoff		 : out std_logic;
+            gold_count   : out integer range 0 to 10;
+			onoff		 : out std_logic
         );
     end component;
 
@@ -223,7 +223,7 @@ begin
 			
 	end process;
 
-	process(all)
+	process(hsync, vsync, clk, frame)
 		variable x, y : integer;
 		variable tile_x, tile_y : integer;
 		variable idx : integer;
@@ -324,10 +324,10 @@ begin
 				blue  <= pixval(3 downto 2);
 
 			-- Gray border
-			elsif x < GRID_START_X or
-			x >= GRID_START_X + GAME_WIDTH or
-			y < GRID_START_Y or
-			y >= GRID_START_Y + GAME_HEIGHT then
+			elsif (x < GRID_START_X) or
+			(x >= (GRID_START_X + VGA_WIDTH)) or
+			(y < GRID_START_Y) or
+			(y >= (GRID_START_Y + VGA_HEIGHT)) then
 
 				red   <= "10";
 				green <= "10";
@@ -335,11 +335,11 @@ begin
 
 			else
 				-- Find tile coordinates
-				tile_x := (x - GRID_START_X) / TILE_SIZE;
-				tile_y := (y - GRID_START_Y) / TILE_SIZE;
+				tile_x := (x - GRID_START_X) / SPRITE_SIZE;
+				tile_y := (y - GRID_START_Y) / SPRITE_SIZE;
 
 				-- Convert to array index
-				idx := tile_y * GRID_WIDTH + tile_x;
+				idx := tile_y * VGA_WIDTH + tile_x;
 
 				-- Get sprite
 				if tile_x = player_x and tile_y = player_y then

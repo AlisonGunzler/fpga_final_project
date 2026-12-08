@@ -8,12 +8,12 @@ use IEEE.STD_LOGIC_1164.all;
 package game_pkg is
  
   type block_type is (Bomb, Empty, Gold, Pickaxe, TNT, Monster, Door, Tunnel, Unbreakable, Boulder, Lives, Shield, Key, Player);
+  type direction_type is (Up, Down, Left, Right);
+
   constant MAP_W : integer := 42;
   constant MAP_H : integer := 16; 
   constant NUM_TILES : integer := MAP_W*MAP_H;
   -- block's index is y * MAP_W + x
-  type block_type is (Bomb, Empty, Gold, Pickaxe, TNT, Monster, Door, Tunnel,
-                      Unbreakable, Boulder, Lives, Shield, Key);
   type block_array is array (NUM_TILES - 1 downto 0) of block_type;
   type bomb_array is array(NUM_TILES - 1 downto 0) of integer;
 
@@ -289,6 +289,7 @@ package body game_pkg is
   constant bomb_map : bomb_list_t := all_bombs;
   constant level_start_x : pos_list_t := all_start_x;
   constant level_start_y : pos_list_t := all_start_y;
+  constant level : integer := 1; -- TODO TEMP
 
 end package body;
 

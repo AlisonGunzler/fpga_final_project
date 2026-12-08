@@ -38,6 +38,9 @@ package sprite_pkg is
     x"639"   -- 15 'P', purple
   );
 
+  -- the various sprites we want
+  constant NUM_SPRITES : integer := 27;
+
   type rom_t is array (0 to NUM_SPRITES * 256 - 1) of integer range 0 to 15;
   constant ROM : rom_t := (
     -- 0: MINER_UP_IDLE (miner standing up)
@@ -471,7 +474,7 @@ package sprite_pkg is
     5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,
     5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,
     5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,
-    5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,
+    5,5,5,5,5,5,5,5,5,5,5,5,5,5,5
   );
 
   function get_sprite_pixel(
@@ -482,9 +485,6 @@ package sprite_pkg is
 
   -- which sprite to draw for each block type
   function block_sprite(b : block_type) return integer;
-
-  -- the various sprites we want
-  constant NUM_SPRITES : integer := 27;
 
   constant MINER_UP_IDLE : integer := 0; -- up miner sprites
   constant MINER_UP_WALK_1 : integer := 1;
@@ -622,7 +622,7 @@ package body sprite_pkg is
 
         -- Display bomb number if present
         if idx >= 0 and idx < NUM_TILES then
-            if bomb_array(idx) = '1' then
+            if bomb_map(level)(idx) = '1' then
                 if big_char_on('1', x, y) then
                     pixval := SPRITE_PALETTE(2);
                 end if;
