@@ -1,12 +1,12 @@
-/** flood_fill.vhd
- * description: if an empty tile is mined, make it
- * so that the connecting tiles (up, down, left, right)
- * that are empty also reveal themselves **/
+-- /** flood_fill.vhd
+--  * description: if an empty tile is mined, make it
+--  * so that the connecting tiles (up, down, left, right)
+--  * that are empty also reveal themselves **/
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.all;
 
-use work.game_types_pkg.all;
+use work.game_pkg.all;
 
 entity flood_fill is
   port (

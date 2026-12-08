@@ -1,5 +1,5 @@
-/** sprite_rom.vhd
- *  description: present more interesting sprites (15x15 for now) **/
+-- /** sprite_rom.vhd
+--  *  description: present more interesting sprites (15x15 for now) **/
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.all;
@@ -11,7 +11,7 @@ entity sprite_rom is
     clk     : in  std_logic;
     addr    : in  std_logic_vector(12 downto 0); -- frame(4:0) & row(3:0) & col(3:0)
     rgb_out : out std_logic_vector(11 downto 0); -- 12-bit RGB
-    opaque  : out std_logic := '1'; -- '0' = transparent pixel
+    opaque  : out std_logic := '1' -- '0' = transparent pixel
   );
 end entity;
 
