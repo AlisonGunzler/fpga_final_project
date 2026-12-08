@@ -484,6 +484,9 @@ package sprite_pkg is
     idx       : integer
   ) return sprite_color_t;
 
+  -- palette index (0 = transparent) of one pixel of a sprite
+  function sprite_index(sprite_id : integer; x, y : integer range 0 to 14) return integer;
+
   -- which sprite to draw for each block type
   function block_sprite(b : block_type) return integer;
 
@@ -606,6 +609,14 @@ package body sprite_pkg is
     end case;
   end function;
 
+  function sprite_index(sprite_id : integer; x, y : integer range 0 to 14) return integer is
+  begin
+    if sprite_id < 0 or sprite_id >= NUM_SPRITES then
+      return 0;
+    end if;
+    return ROM(sprite_id * SPRITE_SIZE * SPRITE_SIZE + y * SPRITE_SIZE + x);
+  end function;
+
   function get_sprite_pixel(
         sprite_id : integer;
         x         : integer range 0 to 14;
@@ -619,6 +630,9 @@ package body sprite_pkg is
             pixval := SPRITE_PALETTE(0);
         else
             palette_idx := ROM(sprite_id * SPRITE_SIZE*SPRITE_SIZE + y * SPRITE_SIZE + x);
+            if palette_idx = 0 then -- transparent: show the floor underneath
+                palette_idx := ROM(FLOOR_SPRITE * SPRITE_SIZE*SPRITE_SIZE + y * SPRITE_SIZE + x);
+            end if;
             pixval := SPRITE_PALETTE(palette_idx);
         end if;
 
@@ -634,3 +648,4 @@ package body sprite_pkg is
         return pixval;
   end function;
 end package body;
+
