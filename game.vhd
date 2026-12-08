@@ -48,6 +48,7 @@ architecture arch of game is
     signal mine: std_logic := '0'; -- if we are currently mining
     signal mine_delay: std_logic := '0'; -- for one clock cycle delay for mine
     signal next_loc: integer range 0 to NUM_TILES-1 := 0; -- location of location to act on 
+    signal dead : std_logic := '0';
 
     -- created a function as this is used 4 times. Checks whether the block at a location can be moved into by the player. Returns true if the block is moveable, false otherwise.
     impure function can_move(location : integer) return boolean is
@@ -261,6 +262,14 @@ begin
             elsif shovel = '1' then
                 if (game_state(next_loc) = '0' and (block_types(next_loc) = Bomb or block_types(next_loc) = Empty)) then -- if next loc is unvisited and either a bomb or empty
                     game_state(next_loc) <= '1'; -- uncover
+                end if;
+
+                if (game_state(next_loc) = '0' and block_types(next_loc) = Bomb) then
+                    if (lives_count > 1) then
+                        lives_count <= lives_count - 1;
+                    else
+                        dead <= '1';
+                    end if;
                 end if;
                 shovel <= '0'; --unselect
             end if;
