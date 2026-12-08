@@ -365,8 +365,8 @@ begin
 				end if;
 
 				-- Local pixel coordinates within tile
-				sprite_x := (x - GRID_START_X) mod TILE_SIZE;
-				sprite_y := (y - GRID_START_Y) mod TILE_SIZE;
+				sprite_x := (x - GRID_START_X) mod SPRITE_SIZE;
+				sprite_y := (y - GRID_START_Y) mod SPRITE_SIZE;
 
 				-- Only look up the tile's number when drawing floor
 				if sprite_id /= 26 then
@@ -389,7 +389,7 @@ begin
 
 		end if;
 	end process;
-
+end arch;
 
 	-- 	function get_sprite_pixel(
 	--     sprite_id : integer;
