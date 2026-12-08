@@ -339,7 +339,7 @@ begin
 				tile_y := (y - GRID_START_Y) / SPRITE_SIZE;
 
 				-- Convert to array index
-				idx := tile_y * MAP_WIDTH + tile_x;
+				idx := tile_y * MAP_W + tile_x;
 
 				-- Get sprite
 				if tile_x = player_x and tile_y = player_y then
