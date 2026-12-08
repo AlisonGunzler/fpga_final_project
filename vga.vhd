@@ -223,7 +223,7 @@ begin
 			
 	end process;
 
-	process(hsync, vsync, clk, frame)
+	process(clk, frame)
 		variable x, y : integer;
 		variable tile_x, tile_y : integer;
 		variable idx : integer;
