@@ -141,6 +141,7 @@ package game_pkg is
   constant level_start_x : pos_list_t;
   constant level_start_y : pos_list_t;
 
+  constant level : integer := 0; -- TODO TEMP (levels are 0..4)
   constant SPRITE_SIZE : integer := 15; -- temp, unsure how this will look
   constant SPRITE_SIZE_BITS : integer := SPRITE_SIZE * SPRITE_SIZE * 8; -- 8 bits per pixel
   constant GRID_START_X : integer := 6;-- 5x5 margin, then start generating board... TODO decide
@@ -201,7 +202,7 @@ package body game_pkg is
         else
           for i in -1 to 1 loop
             for j in -1 to 1 loop
-              if ((y + j) > 0 and (y + j) < MAP_H and (x + i) > 0 and (x + i) < MAP_W) then
+              if ((y + j) >= 0 and (y + j) < MAP_H and (x + i) >= 0 and (x + i) < MAP_W) then
                 if (b((y + j) * MAP_W + x + i) = Bomb) then
                   count := count + 1;
                 end if;
@@ -258,7 +259,7 @@ package body game_pkg is
     variable r : bomb_list_t;
   begin
     for i in 0 to NUM_LEVELS - 1 loop
-      r(i) := count_bombs(LEVEL_TEXTS(i));
+      r(i) := count_bombs(to_blocks(LEVEL_TEXTS(i)));
     end loop;
     return r;
   end function;
@@ -289,12 +290,8 @@ package body game_pkg is
   constant bomb_map : bomb_list_t := all_bombs;
   constant level_start_x : pos_list_t := all_start_x;
   constant level_start_y : pos_list_t := all_start_y;
-  constant level : integer := 1; -- TODO TEMP
 
 end package body;
-
-
-
 
 
 
