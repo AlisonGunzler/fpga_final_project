@@ -24,6 +24,7 @@ entity game is
 		shield_count: out integer range 0 to 10 := 0; -- inventory
 		key_count: out integer range 0 to 10 := 0; --inventory
 		gold_count: out integer range 0 to 10 := 0; --inventory
+		onoff: out std_logic;
 	);
 end game;
 
@@ -32,11 +33,11 @@ architecture arch of game is
 	type block_array is array(NUM_TILES-1 downto 0) of block_type;
 	type state_type is (Menu, Game, Pause, GameOver);
 	type direction_type is (Up, Down, Left, Right);
-	signal game_state: std_logic_vector(NUM_TILES-1 downto 0) := (0 => '1', others => '0'); -- 9 by 29 blocks (1 or 0), whether a block has been interacted with
+	signal game_state: std_logic_vector(NUM_TILES-1 downto 0) := (0 => '1', others => '0'); -- 16 by 42 blocks (1 or 0), whether a block has been interacted with
 	signal flag_state: std_logic_vector(NUM_TILES-1 downto 0) := (others => '0'); -- game_state but for flagging
 	signal block_types : block_array := (others => Empty); -- what type of block is at each location, default to empty
-	signal player_x: integer range 0 to MAP_W-1 := 0; -- x location of player (29 total)
-	signal player_y: integer range 0 to MAP_H-1 := 0; -- y location of player (9 total)
+	signal player_x: integer range 0 to MAP_W-1 := 0; -- x location of player (42 total)
+	signal player_y: integer range 0 to MAP_H-1 := 0; -- y location of player (16 total)
 	signal player_dir: direction_type := Right; -- direction of player facing
 	signal tnt_count: integer range 0 to 10 := 0; -- inventory  -- TODO decide on max
 	signal pickaxe_count: integer range 0 to 10 := 0; -- inventory
@@ -90,16 +91,15 @@ begin
 
 	-- i think we can't have this outside of process, moving to game_state definition
 	--game_state(player_y * 42 + player_x) <= '1'; -- set block at player location to interacted with
-	
 	-- TODO more presetting, create arrays for levels, button debouncing
 	process(clk)
 	begin
 		if rising_edge(clk) then
 			-- block_types(player_y * 42 + player_x) <= Player; -- we shouldnt have this bc it erases the contents of the array
 			if btn(0) = '1' then -- on/off button
-				-- TODO
+				onoff <= 1;
 			elsif btn(1) = '1' then -- menu button
-				-- TODO
+				onoff <= 0;
 			elsif btn(2) = '1' then -- up button
 				player_dir <= Up; 
 				if player_y > 0 then

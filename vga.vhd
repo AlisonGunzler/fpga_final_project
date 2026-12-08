@@ -43,6 +43,7 @@ architecture arch of vga is
     signal shield_count : integer range 0 to 10;
     signal key_count : integer range 0 to 10;
     signal gold_count : integer range 0 to 10;
+	signal onoff : std_logic;
 
     component game is
         port(
@@ -60,6 +61,7 @@ architecture arch of vga is
             shield_count : out integer range 0 to 10;
             key_count    : out integer range 0 to 10;
             gold_count   : out integer range 0 to 10
+			onoff		 : out std_logic;
         );
     end component;
 
@@ -80,7 +82,8 @@ begin
 		lives_count   => lives_count,
 		shield_count  => shield_count,
 		key_count     => key_count,
-		gold_count    => gold_count
+		gold_count    => gold_count,
+		onoff 		  => onoff
 	);
 
 	tx<='1';
@@ -239,7 +242,7 @@ begin
 		blue  <= "00";
 		pixval := x"000";
 
-		if blank = '0' then
+		if blank = '0' and onoff = '1' then
 			x := to_integer(hcount);
 			y := to_integer(vcount);
 
