@@ -23,8 +23,8 @@ end vga;
 architecture arch of vga is
     signal clkfb : std_logic;
     signal clkfx : std_logic;
-    signal hcount : unsigned(9 downto 0);
-    signal vcount : unsigned(9 downto 0);
+    signal hcount : unsigned(9 downto 0) := (others => '0');
+    signal vcount : unsigned(9 downto 0) := (others => '0');
     signal blank : std_logic;
     signal frame : std_logic;
 
@@ -292,12 +292,9 @@ begin
 					-- Draw the 15x15 inventory icon
 					if item_x < 15 then
 
-						pixval := get_sprite_pixel(
-							sprite_id,
-							item_x,
-							y - 442,
-							NUM_TILES
-						);
+						if sprite_index(sprite_id, item_x, y - 442) /= 0 then -- transparent: keep the brown bar
+							pixval := SPRITE_PALETTE(sprite_index(sprite_id, item_x, y - 442));
+						end if;
 
 					-- Draw the count beside the icon
 					elsif item_x >= 20 and item_x < 50 then
@@ -325,9 +322,9 @@ begin
 
 			-- Gray border
 			elsif (x < GRID_START_X) or
-			(x >= (GRID_START_X + VGA_WIDTH)) or
+			(x >= (GRID_START_X + MAP_W * SPRITE_SIZE)) or
 			(y < GRID_START_Y) or
-			(y >= (GRID_START_Y + VGA_HEIGHT)) then
+			(y >= (GRID_START_Y + MAP_H * SPRITE_SIZE)) then
 
 				red   <= "10";
 				green <= "10";
@@ -341,35 +338,37 @@ begin
 				-- Convert to array index
 				idx := tile_y * MAP_W + tile_x;
 
-				-- Get sprite
-				if tile_x = player_x and tile_y = player_y then
-					case player_dir is
-						when UP =>
-							sprite_id := 0;
-						when DOWN =>
-							sprite_id := 4;
-						when RIGHT =>
-							sprite_id := 8;
-						when LEFT =>
-							sprite_id := 8; -- Until left-facing sprites are added
-					end case;
-
-				elsif gs(idx) = '1' then
-					sprite_id := 26; -- Mined: show empty floor
-
-				elsif fs(idx) = '1' then
-					sprite_id := 25; -- Flagged
-
-				else
-					sprite_id := block_sprite(blocks(idx));
-				end if;
-
 				-- Local pixel coordinates within tile
 				sprite_x := (x - GRID_START_X) mod SPRITE_SIZE;
 				sprite_y := (y - GRID_START_Y) mod SPRITE_SIZE;
 
+				-- Get sprite
+				if tile_x = player_x and tile_y = player_y then
+					case player_dir is
+						when UP =>
+							sprite_id := MINER_UP_IDLE;
+						when DOWN =>
+							sprite_id := MINER_DOWN_IDLE;
+						when RIGHT =>
+							sprite_id := MINER_RIGHT_IDLE;
+						when LEFT =>
+							sprite_id := MINER_RIGHT_IDLE;
+							sprite_x := 14 - sprite_x; -- mirror the right-facing miner
+					end case;
+
+				elsif gs(idx) = '1' or blocks(idx) = Unbreakable then
+					-- dug (or a wall, which is always visible): show what's there
+					sprite_id := block_sprite(blocks(idx));
+
+				elsif fs(idx) = '1' then
+					sprite_id := FLAG_SPRITE; -- Flagged
+
+				else
+					sprite_id := EMPTY_SPRITE; -- not dug yet: unmined stone
+				end if;
+
 				-- Only look up the tile's number when drawing floor
-				if sprite_id /= 26 then
+				if sprite_id /= FLOOR_SPRITE then
 					idx := NUM_TILES;
 				end if;
 
