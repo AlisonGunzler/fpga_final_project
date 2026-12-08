@@ -29,8 +29,20 @@ entity game is
 end game;
 
 architecture arch of game is
+    component flood_fill is
+        port(
+            clk : in  std_logic;
+            start : in  std_logic;
+            block_types : in  block_array;
+            revealed_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- game state
+            revealed_out : out std_logic_vector(NUM_TILES - 1 downto 0); -- new game state
+            done : out std_logic -- '1' when finished
+        );
+    end component;
+    
     signal block_types : block_array := (others => Empty); -- what type of block is at each location, default to empty
     signal game_state  : std_logic_vector(NUM_TILES-1 downto 0);
+    signal new_game_state : std_logic_vector(NUM_TILES-1 downto 0);
     signal flag_state  : std_logic_vector(NUM_TILES-1 downto 0);
     signal player_x: integer range 0 to MAP_W-1 := 0; -- x location of player (42 total)
     signal player_y: integer range 0 to MAP_H-1 := 0; -- y location of player (16 total)
@@ -49,6 +61,8 @@ architecture arch of game is
     signal mine_delay: std_logic := '0'; -- for one clock cycle delay for mine
     signal next_loc: integer range 0 to NUM_TILES-1 := 0; -- location of location to act on 
     signal dead : std_logic := '0';
+    signal start : std_logic := '0';
+    signal flood_done : std_logic := '0';
 
     -- created a function as this is used 4 times. Checks whether the block at a location can be moved into by the player. Returns true if the block is moveable, false otherwise.
     impure function can_move(location : integer) return boolean is
@@ -106,6 +120,16 @@ begin
     -- i think we can't have this outside of process, moving to game_state definition
     --game_state(player_y * 42 + player_x) <= '1'; -- set block at player location to interacted with
     -- TODO more presetting, create arrays for levels, button debouncing
+
+    flood_fill_inst : flood_fill port map (clk=>clk, start=>start, block_types=>block_types, 
+                                           game_state=>revealed_in, new_game_state=>revealed_out, 
+                                           flood_done=>done
+                                          );
+
+    if (flood_done) then
+        game_state <= new_game_state;
+    end if;
+        
     process(clk)
     begin
         if rising_edge(clk) then
@@ -281,9 +305,7 @@ begin
             mine <= tnt_sel or pickaxe_sel or shovel; -- don't need mine delay now, it's automatically delayed bc clocked process
             
             if mine = '1' then
-                if (mined_block = Bomb) then
-                      
-                end if;
+                start <= '1';
             end if;
         end if;
         block_types_o   <= block_types;
