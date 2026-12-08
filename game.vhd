@@ -255,9 +255,28 @@ begin
 			mine <= tnt or pickaxe or shovel; -- don't need mine delay now, it's automatically delayed bc clocked process
 
 			if mine = '1' then
-				-- logic for mining a block
-				-- specifically, make sure flood fill runs here.
-			end if;
+				case player_dir is
+					when Up => 
+						if player_y > 0 then
+							mined_block := level_map(level)((player_y-1) * MAP_W + player_x);
+						end if;
+					when Right => 
+						if player_x < MAP_W-1 then
+							mined_block := level_map(level)(player_y * MAP_W + (player_x+1));
+						end if;
+					when Down => 
+						if player_y < MAP_H-1 then
+							mined_block := level_map(level)((player_y+1) * MAP_W + player_x);
+						end if;
+					when Left => 
+						if player_x > 0 then
+							mined_block := level_map(level)(player_y * MAP_W + (player_x-1));
+						end if;
+				end case;
+
+				if (mined_block = Bomb) then
+					
+				end if;
 
 		end if;
 	end process;	
