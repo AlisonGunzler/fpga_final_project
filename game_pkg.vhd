@@ -1,12 +1,16 @@
-/** game_pkg.vhd
- * description: a collection of constants and types shared by the game files
- * to use, state "use work.game_pkg.all" along w/ your IEEE libraries **/
+-- /** game_pkg.vhd
+--  * description: a collection of constants and types shared by the game files
+--  * to use, state "use work.game_pkg.all" along w/ your IEEE libraries **/
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.all;
 
 package game_pkg is
-
+ 
+  type block_type is (Bomb, Empty, Gold, Pickaxe, TNT, Monster, Door, Tunnel, Unbreakable, Boulder, Lives, Shield, Key, Player);
+  constant MAP_W : integer := 42;
+  constant MAP_H : integer := 16; 
+  constant NUM_TILES : integer := MAP_W*MAP_H;
   -- block's index is y * MAP_W + x
   type block_type is (Bomb, Empty, Gold, Pickaxe, TNT, Monster, Door, Tunnel,
                       Unbreakable, Boulder, Lives, Shield, Key);
@@ -127,8 +131,8 @@ package game_pkg is
   type bomb_list_t is array(0 to NUM_LEVELS - 1) of bomb_array;
   type pos_list_t is array(0 to NUM_LEVELS - 1) of integer;
 
-  function all_level_maps return map_list_t;
-  function all_bomb_maps return bomb_list_t;
+  -- function all_level_maps return map_list_t;
+  -- function all_bomb_maps return bomb_list_t; - TODO these MAPS
   function all_start_x return pos_list_t;
   function all_start_y return pos_list_t;
 
@@ -144,11 +148,6 @@ package game_pkg is
   constant VGA_WIDTH : integer := 640;
   constant VGA_HEIGHT : integer := 480; 
   constant VGA_PIXELS : integer := VGA_WIDTH*VGA_HEIGHT; 
-  constant TILE_ARR_WIDTH : integer := 42;
-  constant TILE_ARR_HEIGHT : integer := 16;
-
-  constant MAP_WIDTH : integer := TILE_ARR_WIDTH;
-  constant MAP_HEIGHT : integer := TILE_ARR_HEIGHT; 
 
 end package;
 
@@ -203,7 +202,7 @@ package body game_pkg is
           for i in -1 to 1 loop
             for j in -1 to 1 loop
               if ((y + j) > 0 and (y + j) < MAP_H and (x + i) > 0 and (x + i) < MAP_W) then
-                if (b((y + j) * MAP_W + x + i) = Mine) then
+                if (b((y + j) * MAP_W + x + i) = Bomb) then
                   count := count + 1;
                 end if;
               end if;
