@@ -84,6 +84,7 @@ package game_pkg is
 
   function char_to_block(c : character) return block_type;
   function to_blocks(t : level_text_t) return block_array;
+  function count_bombs(b : block_array) return bomb_array;
   function find_start_x(t : level_text_t) return integer;
   function find_start_y(t : level_text_t) return integer;
 
@@ -155,7 +156,7 @@ package body game_pkg is
   end function;
 
   -- fill in bomb array from filled-in block array of level
-  function to_blocks(b : block_array) return bomb_array is
+  function count_bombs(b : block_array) return bomb_array is
     variable bomb_a : bomb_array;
     variable count : integer := 0;
   begin
