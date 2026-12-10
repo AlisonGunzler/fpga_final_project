@@ -4,6 +4,7 @@
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.all;
+use IEEE.NUMERIC_STD.all;
 
 package game_pkg is
  
@@ -15,7 +16,7 @@ package game_pkg is
   constant NUM_TILES : integer := MAP_W*MAP_H;
   -- block's index is y * MAP_W + x
   type block_array is array (NUM_TILES - 1 downto 0) of block_type;
-  type bomb_array is array(NUM_TILES - 1 downto 0) of integer;
+  type bomb_array is array(NUM_TILES - 1 downto 0) of integer range 0 to 10;
 
   -- level maps, 1 - 5
   -- . = empty, * = bomb, G = Gold, P = pickaxe, T = TNT, M = monster,
@@ -121,6 +122,10 @@ package game_pkg is
   constant LEVEL_TEXTS : level_list_t :=
     (LEVEL_1_TEXT, LEVEL_2_TEXT, LEVEL_3_TEXT, LEVEL_4_TEXT, LEVEL_5_TEXT);
 
+  -- 4-bit codes for storing blocks in block RAM (map_ram)
+  function block_code(b : block_type) return std_logic_vector;
+  function code_block(v : std_logic_vector(3 downto 0)) return block_type;
+
   function char_to_block(c : character) return block_type;
   function to_blocks(t : level_text_t) return block_array;
   function count_bombs(b : block_array) return bomb_array;
@@ -153,6 +158,19 @@ package game_pkg is
 end package;
 
 package body game_pkg is
+
+  function block_code(b : block_type) return std_logic_vector is
+  begin
+    return std_logic_vector(to_unsigned(block_type'pos(b), 4));
+  end function;
+
+  function code_block(v : std_logic_vector(3 downto 0)) return block_type is
+  begin
+    if to_integer(unsigned(v)) > block_type'pos(block_type'high) then
+      return Empty;   -- not a valid code
+    end if;
+    return block_type'val(to_integer(unsigned(v)));
+  end function;
 
   -- convert from characters in level maps to actual blocks
   function char_to_block(c : character) return block_type is
@@ -292,9 +310,6 @@ package body game_pkg is
   constant level_start_y : pos_list_t := all_start_y;
 
 end package body;
-
-
-
 
 
 
