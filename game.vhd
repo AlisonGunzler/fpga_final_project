@@ -614,7 +614,7 @@ begin
                 game_state <= (others => '0');
                 game_state(level_start_y(cur_level) * MAP_W + level_start_x(cur_level)) <= '1';
                 if keep_inv = '0' then   -- a fresh start (not just the next level)
-                    tnt_count <= 0; pickaxe_count <= 0; lives_count <= 0;
+                    tnt_count <= 0; pickaxe_count <= 0; lives_count <= 99;
                     shield_count <= 0; key_count <= 0; gold_count <= 0;
                 end if;
                 keep_inv <= '0';
