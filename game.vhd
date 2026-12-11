@@ -11,7 +11,13 @@ entity game is
         -- a button must hold steady this many clocks to count (25.2 MHz: 504000 = 20 ms)
         DEBOUNCE_CYCLES : integer := 504000;
         -- how long the shovel animation shows (25.2 MHz: 6300000 = 0.25 s)
-        DIG_CYCLES : integer := 6300000
+        DIG_CYCLES : integer := 6300000;
+        -- how often awake monsters next to the player attack (25200000 = 1 s)
+        ATTACK_CYCLES : integer := 25200000;
+        -- how long the player flashes red after a hit (6300000 = 0.25 s)
+        HURT_CYCLES : integer := 6300000;
+        -- shovel hits it takes to defeat a monster (1 to 3)
+        MONSTER_HP : integer := 2
     );
     port(
         clk:   in    std_logic;
@@ -38,7 +44,8 @@ entity game is
         press_o: out std_logic_vector(9 downto 0); -- debug: '1' for one clock per registered press
         flags_left_o: out integer range 0 to 99; -- flags the player can still place
         level_o: out integer range 0 to NUM_LEVELS-1; -- the level being played (0 = level 1)
-        won_o: out std_logic -- '1' after finishing the last level
+        won_o: out std_logic; -- '1' after finishing the last level
+        hurt_o: out std_logic -- '1' for a moment after a monster hits the player
     );
 end game;
 
@@ -60,10 +67,10 @@ architecture arch of game is
             clk    : in  std_logic;
             a_addr : in  integer range 0 to NUM_TILES - 1;
             a_we   : in  std_logic;
-            a_din  : in  std_logic_vector(8 downto 0);
-            a_dout : out std_logic_vector(8 downto 0);
+            a_din  : in  std_logic_vector(10 downto 0);
+            a_dout : out std_logic_vector(10 downto 0);
             b_addr : in  integer range 0 to NUM_TILES - 1;
-            b_dout : out std_logic_vector(8 downto 0)
+            b_dout : out std_logic_vector(10 downto 0)
         );
     end component;
 
@@ -86,6 +93,7 @@ architecture arch of game is
     signal shield_count: integer range 0 to 10 := 0; -- inventory
     signal key_count: integer range 0 to 10 := 0; --inventory
     signal gold_count: integer range 0 to 10 := 0; --inventory
+    signal onoff_s : std_logic := '0'; -- the game is on (the onoff output)
     signal mine: std_logic := '0'; -- start the flood fill next clock
     signal dead : std_logic := '0';
     signal start : std_logic := '0';
@@ -125,7 +133,7 @@ architecture arch of game is
     -- Every action works on ONE target tile: a button press picks the tile
     -- (the one moved into, dug, flagged, or each tile of the TNT blast) and the
     -- action happens once its contents have come out of the map RAM.
-    type action_type is (A_NONE, A_MOVE, A_PICKAXE, A_SHOVEL, A_FLAG, A_TNT);
+    type action_type is (A_NONE, A_MOVE, A_PICKAXE, A_SHOVEL, A_FLAG, A_TNT, A_SCAN);
     signal action : action_type := A_NONE;
     signal tgt_x : integer range 0 to MAP_W-1 := 0;
     signal tgt_y : integer range 0 to MAP_H-1 := 0;
@@ -135,14 +143,26 @@ architecture arch of game is
     signal flags_back : integer range 0 to 9 := 0; -- flags the TNT blast has given back so far
     signal rd_wait : integer range 0 to 2 := 0;   -- clocks until the RAM data is ready
 
+    -- monsters: once every ATTACK_CYCLES the 4 tiles around the player are
+    -- checked (A_SCAN) for awake monsters; if there is one, the player is hit
+    signal atk_timer  : integer range 0 to ATTACK_CYCLES := 0;
+    signal atk_due    : std_logic := '0';   -- time for the monsters to attack
+    signal scan_k     : integer range 0 to 4 := 0;   -- which neighbor is next
+    signal scan_valid : std_logic := '0';   -- tgt holds a neighbor to check
+    signal adj        : std_logic := '0';   -- an awake monster is next to the player
+    signal hurt_timer : integer range 0 to HURT_CYCLES := 0;
+    -- button presses waiting to be handled (a press that comes while the game
+    -- is busy with an action is kept until it's free)
+    signal pend : std_logic_vector(9 downto 0) := (others => '0');
+
     -- map RAM, port A (the game's side)
     signal ram_rd_addr : integer range 0 to NUM_TILES-1 := 0;  -- tile to read
     signal ram_wr_addr : integer range 0 to NUM_TILES-1 := 0;  -- tile to write
     signal ram_we   : std_logic := '0';
-    signal ram_din  : std_logic_vector(8 downto 0) := (others => '0');
+    signal ram_din  : std_logic_vector(10 downto 0) := (others => '0');
     signal ram_addr : integer range 0 to NUM_TILES-1;
-    signal ram_dout : std_logic_vector(8 downto 0);
-    signal view_dout : std_logic_vector(8 downto 0);
+    signal ram_dout : std_logic_vector(10 downto 0);
+    signal view_dout : std_logic_vector(10 downto 0);
 
     -- level loading: '1' at power-up, when the on/off button is pressed, and
     -- when the player leaves a level. Loading copies the level from the level
@@ -174,8 +194,10 @@ architecture arch of game is
                 return true;
             when Door =>
                 return have_key;
-            when Empty | Monster | Boulder =>
+            when Empty | Boulder =>
                 return dug = '1';
+            when Monster =>
+                return false;   -- defeat it first
             when others =>
                 return false;
         end case;
@@ -251,6 +273,9 @@ begin
         variable dug : std_logic;    -- has the target tile been dug
         variable nx  : integer range -1 to MAP_W;
         variable ny  : integer range -1 to MAP_H;
+        variable hp  : integer range 0 to 3;     -- the target monster's health
+        variable p   : std_logic_vector(9 downto 0);  -- presses to handle
+        variable awake_here : boolean;            -- the scanned tile has an awake monster
 
         -- choose tile (x, y) as the target and start reading it from the RAM
         procedure aim(x : integer; y : integer) is
@@ -265,7 +290,26 @@ begin
         begin
             ram_we <= '1';
             ram_wr_addr <= tgt;
-            ram_din <= f & ram_dout(7 downto 4) & block_code(b);  -- the bomb count stays
+            ram_din <= ram_dout(10 downto 9) & f & ram_dout(7 downto 4) & block_code(b);  -- the bomb count stays
+        end procedure;
+        -- set the health of the monster on the target tile
+        procedure write_hp(new_hp : integer) is
+        begin
+            ram_we <= '1';
+            ram_wr_addr <= tgt;
+            ram_din <= std_logic_vector(to_unsigned(new_hp, 2)) & ram_dout(8 downto 0);
+        end procedure;
+        -- a monster hits the player: a shield blocks it, then lives, then game over
+        procedure get_hit is
+        begin
+            if shield_count > 0 then
+                shield_count <= shield_count - 1;
+            elsif lives_count > 0 then
+                lives_count <= lives_count - 1;
+            else
+                dead <= '1';
+            end if;
+            hurt_timer <= HURT_CYCLES;
         end procedure;
     begin
         if rising_edge(clk) then
@@ -279,6 +323,22 @@ begin
             ram_we <= '0';
             blk := code_block(ram_dout(3 downto 0));  -- the target tile, from the RAM
             flg := ram_dout(8);
+            hp  := to_integer(unsigned(ram_dout(10 downto 9)));
+            p := pend or press;       -- new presses, plus any still waiting
+            pend <= p;                -- (cleared below once they're handled)
+
+            if hurt_timer > 0 then
+                hurt_timer <= hurt_timer - 1;
+            end if;
+            -- the monsters' clock: time to attack once every ATTACK_CYCLES
+            if onoff_s = '1' and loading = '0' and dead = '0' and won = '0' then
+                if atk_timer >= ATTACK_CYCLES - 1 then
+                    atk_timer <= 0;
+                    atk_due <= '1';
+                else
+                    atk_timer <= atk_timer + 1;
+                end if;
+            end if;
             dug := game_state(tgt);
 
             if loading = '1' then
@@ -288,7 +348,7 @@ begin
                 if load_i > 0 then
                     ram_we <= '1';
                     ram_wr_addr <= load_i - 1;
-                    ram_din <= '0' & rom_data;
+                    ram_din <= "000" & rom_data;   -- no flag, no monster health yet
                     -- and the flood fill's masks, shifted in from the top
                     if rom_data(3 downto 0) = block_code(Empty) then
                         open_tiles <= '1' & open_tiles(NUM_TILES-1 downto 1);
@@ -324,29 +384,31 @@ begin
                         when Right => nx := player_x + 1;
                     end case;
 
-                    if press(0) = '1' then -- on/off button: turn on and start again from level 1
-                        onoff <= '1';
+                    pend <= (others => '0');   -- the presses are handled (or ignored) now
+
+                    if p(0) = '1' then -- on/off button: turn on and start again from level 1
+                        onoff_s <= '1';
                         need_load <= '1';
                         cur_level <= 0;
                         keep_inv <= '0';
                     elsif dead = '1' or won = '1' then
                         null; -- game over / won: every button except on/off (restart) is ignored
-                    elsif press(1) = '1' then -- menu button
-                        onoff <= '0';
-                    elsif press(2) = '1' or press(3) = '1' or press(4) = '1' or press(5) = '1' then
+                    elsif p(1) = '1' then -- menu button
+                        onoff_s <= '0';
+                    elsif p(2) = '1' or p(3) = '1' or p(4) = '1' or p(5) = '1' then
                         -- move: face that way, and try to step into the next tile
                         nx := player_x;
                         ny := player_y;
-                        if press(2) = '1' then player_dir <= Up;    ny := player_y - 1;
-                        elsif press(3) = '1' then player_dir <= Down;  ny := player_y + 1;
-                        elsif press(4) = '1' then player_dir <= Left;  nx := player_x - 1;
+                        if p(2) = '1' then player_dir <= Up;    ny := player_y - 1;
+                        elsif p(3) = '1' then player_dir <= Down;  ny := player_y + 1;
+                        elsif p(4) = '1' then player_dir <= Left;  nx := player_x - 1;
                         else                      player_dir <= Right; nx := player_x + 1;
                         end if;
                         if nx >= 0 and nx < MAP_W and ny >= 0 and ny < MAP_H then
                             aim(nx, ny);
                             action <= A_MOVE;
                         end if;
-                    elsif press(6) = '1' then -- tnt button
+                    elsif p(6) = '1' then -- tnt button
                         if tnt_count > 0 then
                             tnt_k <= 0;
                             tnt_valid <= '0';
@@ -354,15 +416,23 @@ begin
                             rd_wait <= 0;
                             action <= A_TNT;
                         end if;
-                    elsif press(7) = '1' or press(8) = '1' or press(9) = '1' then
+                    elsif p(7) = '1' or p(8) = '1' or p(9) = '1' then
                         -- pickaxe / shovel / flag: the tile in front, if it's on the map
                         if nx >= 0 and nx < MAP_W and ny >= 0 and ny < MAP_H then
                             aim(nx, ny);
-                            if press(7) = '1' then action <= A_PICKAXE;
-                            elsif press(8) = '1' then action <= A_SHOVEL;
+                            if p(7) = '1' then action <= A_PICKAXE;
+                            elsif p(8) = '1' then action <= A_SHOVEL;
                             else action <= A_FLAG;
                             end if;
                         end if;
+                    elsif atk_due = '1' then
+                        -- the monsters' turn: check the 4 tiles around the player
+                        atk_due <= '0';
+                        scan_k <= 0;
+                        scan_valid <= '0';
+                        adj <= '0';
+                        rd_wait <= 0;
+                        action <= A_SCAN;
                     end if;
 
                 when A_MOVE =>
@@ -389,12 +459,6 @@ begin
                             when Key =>
                                 if key_count < 10 then key_count <= key_count + 1; end if;
                                 write_tgt(Empty, flg);
-                            when Monster =>
-                                if lives_count > 0 then -- a spare life saves you
-                                    lives_count <= lives_count - 1;
-                                else
-                                    dead <= '1';
-                                end if;
                             when Door | Tunnel =>
                                 -- the way out: a door uses up a key
                                 if blk = Door then
@@ -432,6 +496,20 @@ begin
                             lives_count <= lives_count - 1;
                         else
                             dead <= '1';
+                        end if;
+                    end if;
+                    -- a monster: dig it up (it wakes up), or hit it
+                    if flg = '0' and blk = Monster then
+                        if dug = '0' then
+                            game_state(tgt) <= '1';     -- uncovered: now it's awake
+                            write_hp(MONSTER_HP);
+                        elsif hp > 1 then
+                            write_hp(hp - 1);           -- hit
+                        else
+                            -- defeated: its tile turns to floor
+                            ram_we <= '1';
+                            ram_wr_addr <= tgt;
+                            ram_din <= "000" & ram_dout(7 downto 4) & block_code(Empty);
                         end if;
                     end if;
                     action <= A_NONE;
@@ -489,6 +567,36 @@ begin
                         end if;
                         tnt_k <= tnt_k + 1;
                     end if;
+                when A_SCAN =>
+                    -- the 4 tiles around the player, one at a time (up, down,
+                    -- left, right): check the tile read last, then aim at the next
+                    awake_here := scan_valid = '1' and blk = Monster and dug = '1';
+                    if awake_here then
+                        adj <= '1';
+                    end if;
+                    if scan_k = 4 then
+                        if adj = '1' or awake_here then
+                            get_hit;               -- a monster attacks
+                        end if;
+                        scan_valid <= '0';
+                        action <= A_NONE;
+                    else
+                        nx := player_x;
+                        ny := player_y;
+                        case scan_k is
+                            when 0 => ny := player_y - 1;
+                            when 1 => ny := player_y + 1;
+                            when 2 => nx := player_x - 1;
+                            when others => nx := player_x + 1;
+                        end case;
+                        if nx >= 0 and nx < MAP_W and ny >= 0 and ny < MAP_H then
+                            aim(nx, ny);
+                            scan_valid <= '1';
+                        else
+                            scan_valid <= '0'; -- off the map: skip
+                        end if;
+                        scan_k <= scan_k + 1;
+                    end if;
             end case;
             end if;
 
@@ -512,6 +620,10 @@ begin
                 action <= A_NONE;
                 dead <= '0';
                 won <= '0';
+                atk_timer <= 0;
+                atk_due <= '0';
+                hurt_timer <= 0;
+                pend <= (others => '0');
                 need_load <= '0';
                 loading <= '1';
                 load_i <= 0;
@@ -536,6 +648,8 @@ begin
     flags_left_o    <= flags_left;
     level_o         <= cur_level;
     won_o           <= won;
+    hurt_o          <= '1' when hurt_timer > 0 else '0';
+    onoff           <= onoff_s;
 
     --process(clk)
     --begin
