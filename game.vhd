@@ -89,7 +89,7 @@ architecture arch of game is
     signal player_dir: direction_type := Right; -- direction of player facing
     signal tnt_count: integer range 0 to 10 := 0; -- inventory
     signal pickaxe_count: integer range 0 to 10 := 0; -- inventory
-    signal lives_count: integer range 0 to 99 := 99; -- inventory
+    signal lives_count: integer range 0 to 99 := 0; -- inventory
     signal shield_count: integer range 0 to 10 := 0; -- inventory
     signal key_count: integer range 0 to 10 := 0; --inventory
     signal gold_count: integer range 0 to 99 := 0; --inventory
@@ -614,7 +614,7 @@ begin
                 game_state <= (others => '0');
                 game_state(level_start_y(cur_level) * MAP_W + level_start_x(cur_level)) <= '1';
                 if keep_inv = '0' then   -- a fresh start (not just the next level)
-                    tnt_count <= 0; pickaxe_count <= 0; lives_count <= 99;
+                    tnt_count <= 0; pickaxe_count <= 0; lives_count <= 0;
                     shield_count <= 0; key_count <= 0; gold_count <= 0;
                 end if;
                 keep_inv <= '0';
