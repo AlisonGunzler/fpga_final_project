@@ -12,6 +12,10 @@ set_property -dict { PACKAGE_PIN J19   IOSTANDARD LVCMOS33 } [get_ports { blue[1
 set_property -dict { PACKAGE_PIN K18   IOSTANDARD LVCMOS33 } [get_ports { hsync }]; #IO_L8N_T1_D12_14 Sch=ja[10]
 set_property -dict { PACKAGE_PIN L18   IOSTANDARD LVCMOS33 } [get_ports { vsync }]; #IO_L8P_T1_D11_14 Sch=ja[4]
 
+## LEDs (debug: LED 0 = up input, LED 1 = down input, lit while high)
+set_property -dict { PACKAGE_PIN A17   IOSTANDARD LVCMOS33 } [get_ports { led[0] }]; #IO_L12N_T1_MRCC_16 Sch=led[1]
+set_property -dict { PACKAGE_PIN C16   IOSTANDARD LVCMOS33 } [get_ports { led[1] }]; #IO_L13P_T2_MRCC_16 Sch=led[2]
+
 ## UART
 set_property -dict { PACKAGE_PIN J18   IOSTANDARD LVCMOS33 } [get_ports { tx }]; #IO_L7N_T1_D10_14 Sch=uart_rxd_out
 
@@ -22,6 +26,11 @@ set_property -dict { PACKAGE_PIN A18 IOSTANDARD LVCMOS33 } [get_ports { btn[0] }
 set_property -dict { PACKAGE_PIN B18 IOSTANDARD LVCMOS33 } [get_ports { btn[1] }];
 
 # External buttons (PIO pins) -- TODO chamge to pins we use
+# Up = PIO pin 1, down = pin 2, left = 3, right = 4, tnt = 5, pickaxe = 6,
+# shovel = 7, flag = 8. If a button connects its pin to 3.3 V when pressed and
+# there's no resistor pulling the pin low, the pin floats when released; then
+# add  PULLDOWN true  inside the { } of each line below, e.g.
+#   { PACKAGE_PIN M3  IOSTANDARD LVCMOS33  PULLDOWN true }
 set_property -dict { PACKAGE_PIN M3  IOSTANDARD LVCMOS33 } [get_ports { btn[2] }];
 set_property -dict { PACKAGE_PIN L3  IOSTANDARD LVCMOS33 } [get_ports { btn[3] }];
 set_property -dict { PACKAGE_PIN A16 IOSTANDARD LVCMOS33 } [get_ports { btn[4] }];
