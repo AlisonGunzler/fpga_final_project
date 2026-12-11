@@ -1,7 +1,14 @@
--- /** flood_fill.vhd
---  * description: if an empty tile is mined, make it
---  * so that the connecting tiles (up, down, left, right)
---  * that are empty also reveal themselves **/
+-- flood_fill.vhd
+-- description: if an empty tile is mined, make it so that the connecting
+-- tiles (up, down, left, right) that are empty also reveal themselves.
+--
+-- Each clock, a hidden empty tile is revealed if one of its 4 neighbors is
+-- revealed and has no bombs around it (a "zero" tile). It stops when nothing
+-- changes.
+--
+-- open_in says which tiles may be opened (empty, and not flagged), zero_in
+-- which tiles are empty with no bombs around them, for the current level; the
+-- game keeps them up to date. Each tile needs only a few gates.
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.all;
@@ -74,7 +81,5 @@ begin
 
   revealed_out <= rev;
   done <= '1' when state = S_DONE else '0';
-
-end arch;
 
 end arch;
