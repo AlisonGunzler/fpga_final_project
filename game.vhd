@@ -7,7 +7,7 @@ use work.game_pkg.ALL;
 
 entity game is
     generic(
-        -- a button must hold steady this many clocks to count (25.2 MHz: 10 ms)
+        -- a button must hold steady this many clocks to count (25.2 MHz: 504000 = 20 ms)
         DEBOUNCE_CYCLES : integer := 504000;
         -- how long the shovel animation shows (25.2 MHz: 6300000 = 0.25 s)
         DIG_CYCLES : integer := 6300000
@@ -32,7 +32,9 @@ entity game is
         gold_count_o: out integer range 0 to 10 := 0; --inventory
         onoff: out std_logic := '0';
         digging_o: out std_logic := '0'; -- '1' while the shovel animation should show
-        dead_o: out std_logic := '0' -- '1' after the player dies (game over)
+        dead_o: out std_logic := '0'; -- '1' after the player dies (game over)
+        press_o: out std_logic_vector(9 downto 0); -- debug: '1' for one clock per registered press
+        flags_left_o: out integer range 0 to 99 -- flags the player can still place
     );
 end game;
 
@@ -69,6 +71,19 @@ architecture arch of game is
     signal mine_delay: std_logic := '0'; -- for one clock cycle delay for mine
     signal next_loc: integer range 0 to NUM_TILES-1 := 0; -- location of location to act on 
     signal dead : std_logic := '0';
+
+    -- flags: you get one per mine in the level. Placing one counts down,
+    -- taking one off (or TNT blowing up a flagged tile) gives it back.
+    function count_mines return integer is
+        variable n : integer := 0;
+    begin
+        for t in 0 to NUM_TILES-1 loop
+            if level_map(level)(t) = Bomb then n := n + 1; end if;
+        end loop;
+        return n;
+    end function;
+    constant MINES : integer := count_mines;
+    signal flags_left : integer range 0 to 99 := MINES;
     -- signal start : std_logic := '0';
     -- signal flood_done : std_logic := '0';
     -- signal flood_done_d : std_logic := '0';
@@ -90,6 +105,11 @@ architecture arch of game is
     -- created a function as this is used 4 times. Checks whether the block at a location can be moved into by the player. Returns true if the block is moveable, false otherwise.
     impure function can_move(location : integer) return boolean is
     begin
+        -- a flagged tile is off limits (take the flag off first)
+        if flag_state(location) = '1' then
+            return false;
+        end if;
+
         if block_types(location) = Empty and game_state(location) = '1' then
             return true;
         end if;
@@ -188,8 +208,13 @@ begin
     end process;
     digging_o <= '1' when dig_timer > 0 else '0';
     dead_o <= dead;
+    press_o <= press;
+    flags_left_o <= flags_left;
 
     process(clk)
+        variable ft : integer range 0 to NUM_TILES-1;     -- the tile the flag button acts on
+        variable ft_ok : boolean;                         -- it's on the map
+        variable flags_back : integer range 0 to 9;       -- flags TNT blew up
     begin
         if rising_edge(clk) then
             -- copy the flood fill result once, on the clock its done goes high
@@ -299,32 +324,27 @@ begin
                         end if;
                 end case;
             elsif press(9) = '1' then -- flag button: put a flag on the undug tile in front, or take it off
-                case player_dir is
-                    when Up => 
-                        if player_y > 0 then
-                            if game_state((player_y-1) * MAP_W + player_x) = '0' then
-                                flag_state((player_y-1) * MAP_W + player_x) <= not flag_state((player_y-1) * MAP_W + player_x);
-                            end if;
-                        end if;
-                    when Right => 
-                        if player_x < MAP_W-1 then
-                            if game_state(player_y * MAP_W + (player_x+1)) = '0' then
-                                flag_state(player_y * MAP_W + (player_x+1)) <= not flag_state(player_y * MAP_W + (player_x+1));
-                            end if;
-                        end if;
-                    when Down => 
-                        if player_y < MAP_H-1 then
-                            if game_state((player_y+1) * MAP_W + player_x) = '0' then
-                                flag_state((player_y+1) * MAP_W + player_x) <= not flag_state((player_y+1) * MAP_W + player_x);
-                            end if;
-                        end if;
-                    when Left => 
-                        if player_x > 0 then
-                            if game_state(player_y * MAP_W + (player_x-1)) = '0' then
-                                flag_state(player_y * MAP_W + (player_x-1)) <= not flag_state(player_y * MAP_W + (player_x-1));
-                            end if;
-                        end if;
+                ft_ok := false;
+                ft := 0;
+                case player_dir is      -- the tile in front, if it's on the map
+                    when Up =>
+                        if player_y > 0 then ft_ok := true; ft := (player_y-1) * MAP_W + player_x; end if;
+                    when Right =>
+                        if player_x < MAP_W-1 then ft_ok := true; ft := player_y * MAP_W + (player_x+1); end if;
+                    when Down =>
+                        if player_y < MAP_H-1 then ft_ok := true; ft := (player_y+1) * MAP_W + player_x; end if;
+                    when Left =>
+                        if player_x > 0 then ft_ok := true; ft := player_y * MAP_W + (player_x-1); end if;
                 end case;
+                if ft_ok and game_state(ft) = '0' then
+                    if flag_state(ft) = '1' then
+                        flag_state(ft) <= '0';           -- take the flag back
+                        flags_left <= flags_left + 1;
+                    elsif flags_left > 0 then
+                        flag_state(ft) <= '1';           -- place a flag
+                        flags_left <= flags_left - 1;
+                    end if;                              -- no flags left: nothing happens
+                end if;
             end if;
 
             if step = '1' then
@@ -372,6 +392,7 @@ begin
             elsif tnt_sel = '1' then
                 if tnt_count > 0 then
                     -- TNT explosion logic
+                    flags_back := 0;
                     for i in 0 to 2 loop -- loop over 3x3 square around player
                         for j in 0 to 2 loop
                             -- skip the tiles that are off the map
@@ -382,9 +403,14 @@ begin
                                         block_types((player_y + i - 1)*MAP_W + player_x + j - 1) <= Empty; -- turn bombs and monsters into empty
                                 end if;
                                 game_state((player_y + i - 1)*MAP_W + player_x + j - 1) <= '1'; -- interact w/ surrounding blocks
+                                if flag_state((player_y + i - 1)*MAP_W + player_x + j - 1) = '1' then
+                                    flag_state((player_y + i - 1)*MAP_W + player_x + j - 1) <= '0'; -- the flag is blown up:
+                                    flags_back := flags_back + 1;                                    -- give it back
+                                end if;
                             end if;
                         end loop;
                     end loop;
+                    flags_left <= flags_left + flags_back;
                     tnt_count <= tnt_count - 1; -- lose 1 tnt
                 end if;
                 tnt_sel <= '0';
@@ -428,6 +454,7 @@ begin
                 game_state <= (others => '0');
                 game_state(level_start_y(level) * MAP_W + level_start_x(level)) <= '1';
                 flag_state <= (others => '0');
+                flags_left <= MINES;
                 tnt_count <= 0; pickaxe_count <= 0; lives_count <= 0;
                 shield_count <= 0; key_count <= 0; gold_count <= 0;
                 step <= '0'; tnt_sel <= '0'; pickaxe_sel <= '0'; shovel <= '0';
