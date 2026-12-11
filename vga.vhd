@@ -332,7 +332,7 @@ begin
 
 				red   <= "10";
 				green <= "10";
-				blue  <= "10";
+				blue  <= "10"; -- TODO make this textured
 
 			else
 				-- Find tile coordinates
@@ -349,7 +349,7 @@ begin
 				-- Get sprite
 				if tile_x = player_x and tile_y = player_y then
 
-					-- Draw player
+					-- Player always takes priority
 					case player_dir is
 						when UP =>
 							sprite_id := MINER_UP_IDLE;
@@ -363,30 +363,37 @@ begin
 						when LEFT =>
 							sprite_id := MINER_RIGHT_IDLE;
 							sprite_x := 14 - sprite_x;
-
 					end case;
 
+				-- Show flags on unrevealed tiles
+				elsif fs(idx) = '1' and gs(idx) = '0' then
+					sprite_id := FLAG_SPRITE;
+
+				-- Bombs and monsters are hidden until revealed
 				elsif blocks(idx) = Bomb or blocks(idx) = Monster then
 
-					-- Bombs and monsters are initially hidden
 					if gs(idx) = '1' then
 						sprite_id := block_sprite(blocks(idx));
-
-					elsif fs(idx) = '1' then
-						sprite_id := FLAG_SPRITE;
-
 					else
 						sprite_id := EMPTY_SPRITE;
 					end if;
 
+				-- Doors and tunnels are always visible
 				elsif blocks(idx) = Door or blocks(idx) = Tunnel then
-
-					-- never hidden
 					sprite_id := block_sprite(blocks(idx));
 
+				-- Empty tiles must be revealed before displaying floor/numbers
+				elsif blocks(idx) = Empty then
+
+					if gs(idx) = '1' then
+						sprite_id := FLOOR_SPRITE;
+					else
+						sprite_id := EMPTY_SPRITE;
+					end if;
+
+				-- Items and other special blocks are initially visible
 				else
 
-					-- All other block types are initially visible
 					if gs(idx) = '1' then
 						sprite_id := FLOOR_SPRITE;
 					else
@@ -395,7 +402,7 @@ begin
 
 				end if;
 
-				-- Only look up the tile's number when drawing floor
+				-- Only calculate surrounding numbers for revealed floor tiles
 				if sprite_id /= FLOOR_SPRITE then
 					idx := NUM_TILES;
 				end if;
