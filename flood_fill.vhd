@@ -52,6 +52,10 @@ begin
       if Y < MAP_H - 1 then grow := grow or rz((Y + 1) * MAP_W + X); end if;
       if X > 0         then grow := grow or rz(Y * MAP_W + X - 1); end if;
       if X < MAP_W - 1 then grow := grow or rz(Y * MAP_W + X + 1); end if;
+      if (Y > 0 and X > 0) then grow := grow or rz((Y - 1) * MAP_W + X - 1); end if;
+      if (Y < MAP_H - 1 and X > 0) then grow := grow or rz((Y + 1) * MAP_W + X - 1); end if;
+      if (Y > 0 and X < MAP_W - 1) then grow := grow or rz((Y - 1) * MAP_W + X + 1); end if;
+      if (Y < MAP_H - 1 and X < MAP_W - 1) then grow := grow or rz((Y + 1) * MAP_W + X + 1); end if;
       -- only empty, unflagged tiles open
       nxt(t) <= rev(t) or (grow and open_in(t));
     end process;
