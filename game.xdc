@@ -27,15 +27,16 @@ set_property -dict { PACKAGE_PIN B18 IOSTANDARD LVCMOS33 } [get_ports { btn[1] }
 
 # External buttons (PIO pins) -- TODO chamge to pins we use
 # Up = PIO pin 1, down = pin 2, left = 3, right = 4, tnt = 5, pickaxe = 6,
-# shovel = 7, flag = 8. If a button connects its pin to 3.3 V when pressed and
-# there's no resistor pulling the pin low, the pin floats when released; then
-# add  PULLDOWN true  inside the { } of each line below, e.g.
-#   { PACKAGE_PIN M3  IOSTANDARD LVCMOS33  PULLDOWN true }
-set_property -dict { PACKAGE_PIN M3  IOSTANDARD LVCMOS33 } [get_ports { btn[2] }];
-set_property -dict { PACKAGE_PIN L3  IOSTANDARD LVCMOS33 } [get_ports { btn[3] }];
-set_property -dict { PACKAGE_PIN A16 IOSTANDARD LVCMOS33 } [get_ports { btn[4] }];
-set_property -dict { PACKAGE_PIN K3  IOSTANDARD LVCMOS33 } [get_ports { btn[5] }];
-set_property -dict { PACKAGE_PIN C15 IOSTANDARD LVCMOS33 } [get_ports { btn[6] }];
-set_property -dict { PACKAGE_PIN H1  IOSTANDARD LVCMOS33 } [get_ports { btn[7] }];
-set_property -dict { PACKAGE_PIN A15 IOSTANDARD LVCMOS33 } [get_ports { btn[8] }];
-set_property -dict { PACKAGE_PIN B15 IOSTANDARD LVCMOS33 } [get_ports { btn[9] }];
+# shovel = 7, flag = 8. Wire each button from its pin to GND (no resistor,
+# no supply wire): the FPGA's internal PULLUP holds the pin high while the
+# button is released, and pressing pulls it low. vga.vhd flips these 8
+# inputs so the rest of the design sees '1' = pressed.
+# Never connect a Cmod I/O pin to 5 V (VU): the pins are 3.3 V only.
+set_property -dict { PACKAGE_PIN M3  IOSTANDARD LVCMOS33 PULLUP true } [get_ports { btn[2] }];
+set_property -dict { PACKAGE_PIN L3  IOSTANDARD LVCMOS33 PULLUP true } [get_ports { btn[3] }];
+set_property -dict { PACKAGE_PIN A16 IOSTANDARD LVCMOS33 PULLUP true } [get_ports { btn[4] }];
+set_property -dict { PACKAGE_PIN K3  IOSTANDARD LVCMOS33 PULLUP true } [get_ports { btn[5] }];
+set_property -dict { PACKAGE_PIN C15 IOSTANDARD LVCMOS33 PULLUP true } [get_ports { btn[6] }];
+set_property -dict { PACKAGE_PIN H1  IOSTANDARD LVCMOS33 PULLUP true } [get_ports { btn[7] }];
+set_property -dict { PACKAGE_PIN A15 IOSTANDARD LVCMOS33 PULLUP true } [get_ports { btn[8] }];
+set_property -dict { PACKAGE_PIN B15 IOSTANDARD LVCMOS33 PULLUP true } [get_ports { btn[9] }];
