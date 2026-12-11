@@ -13,7 +13,8 @@ entity flood_fill is
     clk : in  std_logic; -- clock
     start : in  std_logic; -- start select
     revealed_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- game state
-    blocked : in  std_logic_vector(NUM_TILES - 1 downto 0); -- flagged tiles: never opened
+    open_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- may be opened: empty and not flagged
+    zero_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- empty, no bombs around
     revealed_out : out std_logic_vector(NUM_TILES - 1 downto 0); -- new game state
     done : out std_logic -- '1' when finished
   );
@@ -25,53 +26,27 @@ architecture arch of flood_fill is
 
   signal rev : std_logic_vector(NUM_TILES - 1 downto 0) := (others => '0');
   signal nxt : std_logic_vector(NUM_TILES - 1 downto 0);
+  -- rz = revealed and zero: the tiles the fill spreads from. Kept in its own
+  -- register (updated with rev), so each tile's logic fits in one LUT.
+  signal rz  : std_logic_vector(NUM_TILES - 1 downto 0) := (others => '0');
 
-  -- '1' where the level has an empty tile
-  function empty_mask return std_logic_vector is
-    variable m : std_logic_vector(NUM_TILES - 1 downto 0);
-  begin
-    for t in 0 to NUM_TILES - 1 loop
-      if level_map(level)(t) = Empty then m(t) := '1'; else m(t) := '0'; end if;
-    end loop;
-    return m;
-  end function;
-
-  -- '1' where the level has an empty tile with no bombs around it
-  function zero_mask return std_logic_vector is
-    variable m : std_logic_vector(NUM_TILES - 1 downto 0);
-  begin
-    for t in 0 to NUM_TILES - 1 loop
-      if level_map(level)(t) = Empty and bomb_map(level)(t) = 0 then m(t) := '1'; else m(t) := '0'; end if;
-    end loop;
-    return m;
-  end function;
-
-  constant EMPTY_T : std_logic_vector(NUM_TILES - 1 downto 0) := empty_mask;
-  constant ZERO_T  : std_logic_vector(NUM_TILES - 1 downto 0) := zero_mask;
 begin
   -- one small piece of logic per tile: the tile's next "revealed" bit
   tiles : for t in 0 to NUM_TILES - 1 generate
     constant X : integer := t mod MAP_W;
     constant Y : integer := t / MAP_W;
-    -- a neighbor can spread to this tile only if it's on the map and a zero tile
-    constant UP_OK    : boolean := Y > 0         and ZERO_T((Y - 1) * MAP_W + X) = '1';
-    constant DOWN_OK  : boolean := Y < MAP_H - 1 and ZERO_T((Y + 1) * MAP_W + X) = '1';
-    constant LEFT_OK  : boolean := X > 0         and ZERO_T(Y * MAP_W + X - 1) = '1';
-    constant RIGHT_OK : boolean := X < MAP_W - 1 and ZERO_T(Y * MAP_W + X + 1) = '1';
   begin
-    process (rev)
+    -- a revealed zero neighbor (on the map) spreads to this tile
+    process (rev, rz, open_in)
       variable grow : std_logic;
     begin
       grow := '0';
-      if UP_OK    then grow := grow or rev((Y - 1) * MAP_W + X); end if;
-      if DOWN_OK  then grow := grow or rev((Y + 1) * MAP_W + X); end if;
-      if LEFT_OK  then grow := grow or rev(Y * MAP_W + X - 1); end if;
-      if RIGHT_OK then grow := grow or rev(Y * MAP_W + X + 1); end if;
-      if EMPTY_T(t) = '1' then
-        nxt(t) <= rev(t) or (grow and not blocked(t));   -- a flagged tile stays closed
-      else
-        nxt(t) <= rev(t);
-      end if;
+      if Y > 0         then grow := grow or rz((Y - 1) * MAP_W + X); end if;
+      if Y < MAP_H - 1 then grow := grow or rz((Y + 1) * MAP_W + X); end if;
+      if X > 0         then grow := grow or rz(Y * MAP_W + X - 1); end if;
+      if X < MAP_W - 1 then grow := grow or rz(Y * MAP_W + X + 1); end if;
+      -- only empty, unflagged tiles open
+      nxt(t) <= rev(t) or (grow and open_in(t));
     end process;
   end generate;
 
@@ -83,11 +58,13 @@ begin
         when S_IDLE | S_DONE =>
           if start = '1' then
             rev <= revealed_in; -- boot up state space w/ start
+            rz <= revealed_in and zero_in;
             state <= S_RUN;
           end if;
 
         when S_RUN =>
           rev <= nxt; -- update revealed map
+          rz <= nxt and zero_in;
           if nxt = rev then
             state <= S_DONE; -- nothing changed
           end if;
@@ -97,5 +74,7 @@ begin
 
   revealed_out <= rev;
   done <= '1' when state = S_DONE else '0';
+
+end arch;
 
 end arch;
