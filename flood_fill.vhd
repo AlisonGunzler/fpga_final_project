@@ -12,8 +12,8 @@ entity flood_fill is
   port (
     clk : in  std_logic; -- clock
     start : in  std_logic; -- start select
-    block_types : in  block_array;
     revealed_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- game state
+    blocked : in  std_logic_vector(NUM_TILES - 1 downto 0); -- flagged tiles: never opened
     revealed_out : out std_logic_vector(NUM_TILES - 1 downto 0); -- new game state
     done : out std_logic -- '1' when finished
   );
@@ -27,78 +27,54 @@ architecture arch of flood_fill is
   signal nxt : std_logic_vector(NUM_TILES - 1 downto 0);
 
   -- '1' where the level has an empty tile
-  function empty_func return std_logic_vector is
+  function empty_mask return std_logic_vector is
     variable m : std_logic_vector(NUM_TILES - 1 downto 0);
   begin
     for t in 0 to NUM_TILES - 1 loop
-      if (level_map(level)(t) = Empty) then 
-        m(t) := '1'; 
-      else 
-        m(t) := '0'; 
-      end if;
+      if level_map(level)(t) = Empty then m(t) := '1'; else m(t) := '0'; end if;
     end loop;
     return m;
   end function;
 
   -- '1' where the level has an empty tile with no bombs around it
-  function zero_func return std_logic_vector is
+  function zero_mask return std_logic_vector is
     variable m : std_logic_vector(NUM_TILES - 1 downto 0);
   begin
     for t in 0 to NUM_TILES - 1 loop
-      if (level_map(level)(t) = Empty) and (bomb_map(level)(t) = 0) then 
-        m(t) := '1'; 
-      else 
-        m(t) := '0'; 
-      end if;
+      if level_map(level)(t) = Empty and bomb_map(level)(t) = 0 then m(t) := '1'; else m(t) := '0'; end if;
     end loop;
     return m;
   end function;
 
-  constant EMPTY_T : std_logic_vector(NUM_TILES - 1 downto 0) := empty_func;
-  constant ZERO_T : std_logic_vector(NUM_TILES - 1 downto 0) := zero_func;
-
-  type off_t is array (0 to 3) of integer range -1 to 1;
-  constant DX : off_t := ( 0, 0, -1, 1); -- up, down, left, right
-  constant DY : off_t := (-1, 1,  0, 0);
+  constant EMPTY_T : std_logic_vector(NUM_TILES - 1 downto 0) := empty_mask;
+  constant ZERO_T  : std_logic_vector(NUM_TILES - 1 downto 0) := zero_mask;
 begin
+  -- one small piece of logic per tile: the tile's next "revealed" bit
   tiles : for t in 0 to NUM_TILES - 1 generate
     constant X : integer := t mod MAP_W;
     constant Y : integer := t / MAP_W;
-
-    -- check if neighbor is on map and is empty and unrevealed
-    constant UP_OK : boolean := Y > 0 and ZERO_T((Y - 1) * MAP_W + X) = '1';
-    constant DOWN_OK : boolean := Y < MAP_H - 1 and ZERO_T((Y + 1) * MAP_W + X) = '1';
-    constant LEFT_OK : boolean := X > 0 and ZERO_T(Y * MAP_W + X - 1) = '1';
+    -- a neighbor can spread to this tile only if it's on the map and a zero tile
+    constant UP_OK    : boolean := Y > 0         and ZERO_T((Y - 1) * MAP_W + X) = '1';
+    constant DOWN_OK  : boolean := Y < MAP_H - 1 and ZERO_T((Y + 1) * MAP_W + X) = '1';
+    constant LEFT_OK  : boolean := X > 0         and ZERO_T(Y * MAP_W + X - 1) = '1';
     constant RIGHT_OK : boolean := X < MAP_W - 1 and ZERO_T(Y * MAP_W + X + 1) = '1';
   begin
-    process(rev)
+    process (rev)
       variable grow : std_logic;
     begin
       grow := '0';
-      if (UP_OK) then 
-        grow := grow or rev((Y - 1) * MAP_W + X); 
-      end if;
-        
-      if (DOWN_OK) then
-        grow := grow or rev((Y + 1) * MAP_W + X); 
-      end if;
-        
-      if (LEFT_OK) then 
-        grow := grow or rev(Y * MAP_W + X - 1); 
-      end if;
-        
-      if (RIGHT_OK) then 
-        grow := grow or rev(Y * MAP_W + X + 1); 
-      end if;
-        
-      if (EMPTY_T(t) = '1') then
-        nxt(t) <= rev(t) or grow;
+      if UP_OK    then grow := grow or rev((Y - 1) * MAP_W + X); end if;
+      if DOWN_OK  then grow := grow or rev((Y + 1) * MAP_W + X); end if;
+      if LEFT_OK  then grow := grow or rev(Y * MAP_W + X - 1); end if;
+      if RIGHT_OK then grow := grow or rev(Y * MAP_W + X + 1); end if;
+      if EMPTY_T(t) = '1' then
+        nxt(t) <= rev(t) or (grow and not blocked(t));   -- a flagged tile stays closed
       else
         nxt(t) <= rev(t);
       end if;
     end process;
   end generate;
-        
+
   -- flood it
   process (clk)
   begin
