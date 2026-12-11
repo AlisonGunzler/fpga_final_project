@@ -98,7 +98,7 @@ architecture arch of game is
     signal dead : std_logic := '0';
     signal start : std_logic := '0';
     signal flood_done : std_logic := '0';
-    signal flood_done_d : std_logic := '0';
+    signal flood_done_d : std_logic := '0';'
 
     -- flags: you get one per mine in the level. Placing one counts down,
     -- taking one off (or TNT blowing up a flagged tile) gives it back.
