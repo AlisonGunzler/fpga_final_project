@@ -30,6 +30,32 @@ architecture arch of vga is
     signal blank : std_logic;
     signal frame : std_logic;
 
+    -- start screen (shown while the game is off). Sizes are powers of two so
+    -- finding the letter / pixel needs no dividers, only bit shifts.
+    signal frame_count : unsigned(5 downto 0) := (others => '0');  -- counts frames
+    constant TITLE_TEXT : string(1 to 11) := "MINESWEEPER";
+    constant TITLE_X    : integer := 150;  -- 4x letters, one every 32 pixels
+    constant TITLE_Y    : integer := 100;
+    constant SUB_TEXT   : string(1 to 9)  := "ADVENTURE";
+    constant SUB_X      : integer := 251;  -- 2x letters, one every 16 pixels
+    constant SUB_Y      : integer := 145;
+    constant PICS_X     : integer := 226;  -- bomb, miner, gold at 4x, one every 64 pixels
+    constant PICS_Y     : integer := 200;
+    constant PRESS_TEXT : string(1 to 11) := "PRESS START";
+    constant PRESS_X    : integer := 235;
+    constant PRESS_Y    : integer := 320;
+
+    -- is pixel (fx, fy) of the 5x7 letter c lit?
+    function font_on(c : character; fx, fy : integer) return boolean is
+        variable a : alphanum_t;
+    begin
+        if fx < 0 or fx > 4 or fy < 0 or fy > 6 then
+            return false;
+        end if;
+        a := alphanum5x7(c);
+        return a(fy * 5 + fx) = '1';
+    end function;
+
     signal blocks : block_array;
     signal gs : std_logic_vector(NUM_TILES-1 downto 0);
     signal fs : std_logic_vector(NUM_TILES-1 downto 0);
@@ -48,6 +74,19 @@ architecture arch of vga is
 	signal onoff : std_logic;
 	signal digging : std_logic; -- '1' while the shovel animation shows
 	signal dead : std_logic; -- '1' after the player dies: show GAME OVER
+	signal flags_left : integer range 0 to 99; -- flags the player can still place
+
+	-- Button tester (debug), in the gray area under the map. For each button:
+	-- a label, a box that's green while the FPGA sees the pin high, and a
+	-- digit that counts the presses the game registered (after debouncing).
+	-- Set DEBUG_BUTTONS to false to hide it.
+	constant DEBUG_BUTTONS : boolean := true;
+	constant BTN_LABELS : string(1 to 10) := "OMUDLRTPSF";  -- on/off, menu, up, down, left, right, tnt, pickaxe, shovel, flag
+	constant DBG_X : integer := 16;   -- one column every 32 pixels
+	constant DBG_Y : integer := 260;
+	type press_count_t is array(0 to 9) of integer range 0 to 9;
+	signal press_seen  : std_logic_vector(9 downto 0);
+	signal press_count : press_count_t := (others => 0);
 
 	-- where GAME OVER goes: the gray area under the map, centered; one
 	-- 15x15 cell per letter (the same 2x font as the numbers)
@@ -73,7 +112,9 @@ architecture arch of vga is
             gold_count_o   : out integer range 0 to 10;
 			onoff		 : out std_logic;
 			digging_o	 : out std_logic;
-			dead_o		 : out std_logic
+			dead_o		 : out std_logic;
+			press_o		 : out std_logic_vector(9 downto 0);
+			flags_left_o	 : out integer range 0 to 99
         );
     end component;
 
@@ -97,7 +138,9 @@ begin
 		gold_count_o    => gold_count,
 		onoff 		  => onoff,
 		digging_o       => digging,
-		dead_o          => dead
+		dead_o          => dead,
+		press_o         => press_seen,
+		flags_left_o    => flags_left
 	);
 
 	tx<='1';
@@ -214,6 +257,14 @@ begin
 				hcount<=hcount+1;
 			end if;
 			-- Sync, blank and frame
+			-- button tester: count each registered press (0-9, then 0 again)
+			for i in 0 to 9 loop
+				if press_seen(i) = '1' then
+					if press_count(i) = 9 then press_count(i) <= 0;
+					else press_count(i) <= press_count(i) + 1; end if;
+				end if;
+			end loop;
+
 			if (hcount>=to_unsigned(656,10)) and
 				(hcount<=to_unsigned(751,10)) then
 				hsync<='0';
@@ -235,6 +286,7 @@ begin
 			if (hcount=to_unsigned(640,10)) and
 				(vcount=to_unsigned(479,10)) then
 				frame<='1';
+				frame_count <= frame_count + 1;  -- for the blinking PRESS START
 			else
 				frame<='0';
 			end if;
@@ -246,19 +298,24 @@ begin
         blocks, gs, fs,
         player_x, player_y, player_dir,
         tnt_count, pickaxe_count, lives_count,
-        shield_count, key_count, gold_count, digging, dead)
+        shield_count, key_count, gold_count, digging, dead, frame_count,
+        btn, press_count, flags_left)
 		variable x, y : integer;
 		variable tile_x, tile_y : integer;
 		variable idx : integer;
 		variable item_idx  : integer;
 		variable item_x    : integer;
 		variable sprite_id : integer;
-		variable count_val : integer range 0 to 10;
+		variable count_val : integer range 0 to 99;
 		variable char_to_draw : character;
 		variable char_px_x : integer range 0 to 14;
 		variable char_px_y : integer range 0 to 14;
 		variable sprite_x, sprite_y : integer;
 		variable pixval : sprite_color_t;
+		-- start screen
+		variable sx, sy : integer range 0 to 1023;  -- position inside a block of the start screen
+		variable cell   : integer range 0 to 63;    -- which letter / picture
+		variable sp_id  : integer;
 	begin
 		red   <= "00";
 		green <= "00";
@@ -275,11 +332,12 @@ begin
 				-- Brown background across the entire bar
 				pixval := SPRITE_PALETTE(7);
 
-				if x >= 10 and x < 610 and
+				-- 7 slots of 85 pixels: the 6 items, then the flags left
+				if x >= 10 and x < 10 + 7 * 85 and
 				y >= 442 and y < 457 then
 
-					item_idx := (x - 10) / 100;
-					item_x := (x - 10) mod 100;
+					item_idx := (x - 10) / 85;
+					item_x := (x - 10) mod 85;
 
 					-- Select inventory item
 					case item_idx is
@@ -306,6 +364,10 @@ begin
 						when 5 =>
 							sprite_id := 24;
 							count_val := key_count;
+
+						when 6 =>
+							sprite_id := FLAG_SPRITE;  -- flags you can still place
+							count_val := flags_left;
 
 						when others =>
 							sprite_id := 13;
@@ -352,6 +414,33 @@ begin
 				red   <= "10";
 				green <= "10";
 				blue  <= "10"; -- TODO make this textured
+
+				-- button tester (debug)
+				if DEBUG_BUTTONS and y >= DBG_Y and y < DBG_Y + 52 and
+				   x >= DBG_X and x < DBG_X + 10 * 32 then
+					sx := x - DBG_X;
+					cell := sx / 32;           -- which button
+					sx := sx mod 32;           -- x inside its column
+					sy := y - DBG_Y;
+					if sy < 14 then
+						-- label letter (2x font)
+						if font_on(BTN_LABELS(cell + 1), sx / 2, sy / 2) then
+							red <= "11"; green <= "11"; blue <= "11";
+						end if;
+					elsif sy >= 18 and sy < 34 and sx < 16 then
+						-- box: green while the pin is high, dark gray otherwise
+						if btn(cell) = '1' then
+							red <= "00"; green <= "11"; blue <= "00";
+						else
+							red <= "01"; green <= "01"; blue <= "01";
+						end if;
+					elsif sy >= 38 then
+						-- how many presses the game registered (0-9, wraps)
+						if font_on(digit_char(press_count(cell)), sx / 2, (sy - 38) / 2) then
+							red <= "11"; green <= "11"; blue <= "00";
+						end if;
+					end if;
+				end if;
 
 				-- GAME OVER in red under the map once the player has died
 				if dead = '1' and y >= GAME_OVER_Y and y < GAME_OVER_Y + 15 and
@@ -463,6 +552,72 @@ begin
 				blue  <= pixval(3 downto 2);
 			end if;
 
+		------------------------------------------------------------------
+		-- Start screen, while the game is off (before the start button,
+		-- and after the menu button)
+		------------------------------------------------------------------
+		elsif blank = '0' and onoff = '0' then
+			x := to_integer(hcount);
+			y := to_integer(vcount);
+			pixval := SPRITE_PALETTE(6);  -- dark brown background
+
+			if y < 15 or y >= 465 then
+				-- a row of unmined stone along the top and the bottom
+				sx := x mod 16;
+				if y < 15 then sy := y; else sy := y - 465; end if;
+				if sx < 15 then
+					pixval := get_sprite_pixel(EMPTY_SPRITE, sx, sy, NUM_TILES);
+				else
+					pixval := SPRITE_PALETTE(3);  -- dark line between the stones
+				end if;
+
+			elsif y >= TITLE_Y and y < TITLE_Y + 28 and x >= TITLE_X and x < TITLE_X + 11 * 32 then
+				-- MINESWEEPER: 4x letters (20x28), one every 32 pixels
+				sx := x - TITLE_X;
+				sy := y - TITLE_Y;
+				cell := sx / 32;
+				if font_on(TITLE_TEXT(cell + 1), (sx mod 32) / 4, sy / 4) then
+					pixval := SPRITE_PALETTE(9);  -- yellow
+				end if;
+
+			elsif y >= SUB_Y and y < SUB_Y + 14 and x >= SUB_X and x < SUB_X + 9 * 16 then
+				-- ADVENTURE: 2x letters (10x14), one every 16 pixels
+				sx := x - SUB_X;
+				sy := y - SUB_Y;
+				cell := sx / 16;
+				if font_on(SUB_TEXT(cell + 1), (sx mod 16) / 2, sy / 2) then
+					pixval := SPRITE_PALETTE(5);  -- light gray
+				end if;
+
+			elsif y >= PICS_Y and y < PICS_Y + 60 and x >= PICS_X and x < PICS_X + 3 * 64 then
+				-- a bomb, the miner and gold, each sprite drawn 4x (60x60)
+				sx := x - PICS_X;
+				sy := y - PICS_Y;
+				cell := sx / 64;
+				case cell is
+					when 0 => sp_id := BOMB_SPRITE;
+					when 1 => sp_id := MINER_DOWN_IDLE;
+					when others => sp_id := GOLD_SPRITE;
+				end case;
+				if (sx mod 64) / 4 < 15 then
+					if sprite_index(sp_id, (sx mod 64) / 4, sy / 4) /= 0 then
+						pixval := SPRITE_PALETTE(sprite_index(sp_id, (sx mod 64) / 4, sy / 4));
+					end if;
+				end if;
+
+			elsif y >= PRESS_Y and y < PRESS_Y + 14 and x >= PRESS_X and x < PRESS_X + 11 * 16 then
+				-- PRESS START: 2x letters, blinking (on for 32 frames, off for 32)
+				sx := x - PRESS_X;
+				sy := y - PRESS_Y;
+				cell := sx / 16;
+				if frame_count(5) = '0' and font_on(PRESS_TEXT(cell + 1), (sx mod 16) / 2, sy / 2) then
+					pixval := SPRITE_PALETTE(2);  -- white
+				end if;
+			end if;
+
+			red   <= pixval(11 downto 10);
+			green <= pixval(7 downto 6);
+			blue  <= pixval(3 downto 2);
 		end if;
 	end process;
 
