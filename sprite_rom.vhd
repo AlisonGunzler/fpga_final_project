@@ -1,4 +1,8 @@
 -- sprite_rom.vhd
+-- description: the sprites (ROM in sprite_pkg, 15x15 pixels each) in a block
+-- RAM. Give it a sprite number and a pixel (x, y); the pixel's palette index
+-- (0 = transparent) comes out one clock later. Like all block RAM, the read is
+-- registered, so whoever uses it must delay everything else by one clock.
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.all;
