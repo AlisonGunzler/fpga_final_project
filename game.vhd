@@ -89,7 +89,7 @@ architecture arch of game is
     signal player_dir: direction_type := Right; -- direction of player facing
     signal tnt_count: integer range 0 to 10 := 0; -- inventory
     signal pickaxe_count: integer range 0 to 10 := 0; -- inventory
-    signal lives_count: integer range 0 to 10 := 0; -- inventory
+    signal lives_count: integer range 0 to 99 := 99; -- inventory
     signal shield_count: integer range 0 to 10 := 0; -- inventory
     signal key_count: integer range 0 to 10 := 0; --inventory
     signal gold_count: integer range 0 to 99 := 0; --inventory
