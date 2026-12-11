@@ -8,7 +8,9 @@ use work.game_pkg.ALL;
 entity game is
     generic(
         -- a button must hold steady this many clocks to count (25.2 MHz: 10 ms)
-        DEBOUNCE_CYCLES : integer := 252000
+        DEBOUNCE_CYCLES : integer := 252000;
+        -- how long the shovel animation shows (25.2 MHz: 6300000 = 0.25 s)
+        DIG_CYCLES : integer := 6300000
     );
     port(
         clk:   in    std_logic;
@@ -28,7 +30,8 @@ entity game is
         shield_count_o: out integer range 0 to 10 := 0; -- inventory
         key_count_o: out integer range 0 to 10 := 0; --inventory
         gold_count_o: out integer range 0 to 10 := 0; --inventory
-        onoff: out std_logic := '0'
+        onoff: out std_logic := '0';
+        digging_o: out std_logic := '0' -- '1' while the shovel animation should show
     );
 end game;
 
@@ -79,6 +82,9 @@ architecture arch of game is
     signal btn_stable : std_logic_vector(9 downto 0) := (others => '0');
     signal btn_count  : count_array := (others => 0);
     signal press      : std_logic_vector(9 downto 0) := (others => '0');
+
+    -- shovel animation: counts down from DIG_CYCLES after each shovel press
+    signal dig_timer  : integer range 0 to DIG_CYCLES := 0;
 
     -- created a function as this is used 4 times. Checks whether the block at a location can be moved into by the player. Returns true if the block is moveable, false otherwise.
     impure function can_move(location : integer) return boolean is
@@ -167,6 +173,20 @@ begin
         end if;
     end process;
 
+    -- shovel animation: show the shoveling miner for DIG_CYCLES clocks after
+    -- each press of the shovel button (pressing again restarts it)
+    dig_anim : process(clk)
+    begin
+        if rising_edge(clk) then
+            if press(8) = '1' then
+                dig_timer <= DIG_CYCLES;
+            elsif dig_timer > 0 then
+                dig_timer <= dig_timer - 1;
+            end if;
+        end if;
+    end process;
+    digging_o <= '1' when dig_timer > 0 else '0';
+
     process(clk)
     begin
         if rising_edge(clk) then
@@ -226,47 +246,79 @@ begin
                 tnt_sel <= '1'; -- set tnt to be used in the next clock cycle
                 next_loc <= player_y * MAP_W + player_x; -- location of block to act on
             elsif press(7) = '1' then -- pickaxe button
-                pickaxe_sel <= '1'; 
-                case player_dir is -- will affect direction they face
-                    when Up => 
-                        next_loc <= (player_y-1) * MAP_W + player_x;
-                    when Right => 
-                        next_loc <= player_y * MAP_W + (player_x+1);
-                    when Down => 
-                        next_loc <= (player_y+1) * MAP_W + player_x;
-                    when Left => 
-                        next_loc <= player_y * MAP_W + (player_x-1);
+                -- the tile in front, only if it's on the map (off the edge: do nothing)
+                case player_dir is
+                    when Up =>
+                        if player_y > 0 then
+                            pickaxe_sel <= '1';
+                            next_loc <= (player_y-1) * MAP_W + player_x;
+                        end if;
+                    when Right =>
+                        if player_x < MAP_W-1 then
+                            pickaxe_sel <= '1';
+                            next_loc <= player_y * MAP_W + (player_x+1);
+                        end if;
+                    when Down =>
+                        if player_y < MAP_H-1 then
+                            pickaxe_sel <= '1';
+                            next_loc <= (player_y+1) * MAP_W + player_x;
+                        end if;
+                    when Left =>
+                        if player_x > 0 then
+                            pickaxe_sel <= '1';
+                            next_loc <= player_y * MAP_W + (player_x-1);
+                        end if;
                 end case;
             elsif press(8) = '1' then -- shovel button    
                 --shovel_count <= shovel_count - 1;
-                shovel <= '1';
+                -- the tile in front, only if it's on the map (off the edge: do nothing)
                 case player_dir is
-                    when Up => 
-                        next_loc <= (player_y-1) * MAP_W + player_x;
-                    when Right => 
-                        next_loc <= player_y * MAP_W + (player_x+1);
-                    when Down => 
-                        next_loc <= (player_y+1) * MAP_W + player_x;
-                    when Left => 
-                        next_loc <= player_y * MAP_W + (player_x-1);
+                    when Up =>
+                        if player_y > 0 then
+                            shovel <= '1';
+                            next_loc <= (player_y-1) * MAP_W + player_x;
+                        end if;
+                    when Right =>
+                        if player_x < MAP_W-1 then
+                            shovel <= '1';
+                            next_loc <= player_y * MAP_W + (player_x+1);
+                        end if;
+                    when Down =>
+                        if player_y < MAP_H-1 then
+                            shovel <= '1';
+                            next_loc <= (player_y+1) * MAP_W + player_x;
+                        end if;
+                    when Left =>
+                        if player_x > 0 then
+                            shovel <= '1';
+                            next_loc <= player_y * MAP_W + (player_x-1);
+                        end if;
                 end case;
-            elsif press(9) = '1' then -- flag button
+            elsif press(9) = '1' then -- flag button: put a flag on the undug tile in front, or take it off
                 case player_dir is
                     when Up => 
                         if player_y > 0 then
-                            flag_state((player_y-1) * MAP_W + player_x) <= '1';
+                            if game_state((player_y-1) * MAP_W + player_x) = '0' then
+                                flag_state((player_y-1) * MAP_W + player_x) <= not flag_state((player_y-1) * MAP_W + player_x);
+                            end if;
                         end if;
                     when Right => 
                         if player_x < MAP_W-1 then
-                            flag_state(player_y * MAP_W + (player_x+1)) <= '1';
+                            if game_state(player_y * MAP_W + (player_x+1)) = '0' then
+                                flag_state(player_y * MAP_W + (player_x+1)) <= not flag_state(player_y * MAP_W + (player_x+1));
+                            end if;
                         end if;
                     when Down => 
                         if player_y < MAP_H-1 then
-                            flag_state((player_y+1) * MAP_W + player_x) <= '1';
+                            if game_state((player_y+1) * MAP_W + player_x) = '0' then
+                                flag_state((player_y+1) * MAP_W + player_x) <= not flag_state((player_y+1) * MAP_W + player_x);
+                            end if;
                         end if;
                     when Left => 
                         if player_x > 0 then
-                            flag_state(player_y * MAP_W + (player_x-1)) <= '1';
+                            if game_state(player_y * MAP_W + (player_x-1)) = '0' then
+                                flag_state(player_y * MAP_W + (player_x-1)) <= not flag_state(player_y * MAP_W + (player_x-1));
+                            end if;
                         end if;
                 end case;
             end if;
@@ -318,11 +370,15 @@ begin
                     -- TNT explosion logic
                     for i in 0 to 2 loop -- loop over 3x3 square around player
                         for j in 0 to 2 loop
-                            if (block_types((player_y + i - 1)*MAP_W + player_x + j - 1) = Monster
-                                or block_types((player_y + i - 1)*MAP_W + player_x + j - 1) = Bomb) then
-                                    block_types((player_y + i - 1)*MAP_W + player_x + j - 1) <= Empty; -- turn bombs and monsters into empty
+                            -- skip the tiles that are off the map
+                            if player_y + i - 1 >= 0 and player_y + i - 1 < MAP_H and
+                               player_x + j - 1 >= 0 and player_x + j - 1 < MAP_W then
+                                if (block_types((player_y + i - 1)*MAP_W + player_x + j - 1) = Monster
+                                    or block_types((player_y + i - 1)*MAP_W + player_x + j - 1) = Bomb) then
+                                        block_types((player_y + i - 1)*MAP_W + player_x + j - 1) <= Empty; -- turn bombs and monsters into empty
+                                end if;
+                                game_state((player_y + i - 1)*MAP_W + player_x + j - 1) <= '1'; -- interact w/ surrounding blocks
                             end if;
-                            game_state((player_y + i - 1)*MAP_W + player_x + j - 1) <= '1'; -- interact w/ surrounding blocks
                         end loop;
                     end loop;
                     tnt_count <= tnt_count - 1; -- lose 1 tnt
@@ -331,18 +387,19 @@ begin
             elsif pickaxe_sel = '1' then
                 if pickaxe_count > 0 then -- if player has enough pickaxes
                     -- pickaxe logic
-                    if (game_state(next_loc) = '0' and block_types(next_loc) = Boulder) then -- if next loc is unvisited and a boulder
+                    if (game_state(next_loc) = '0' and flag_state(next_loc) = '0' and block_types(next_loc) = Boulder) then -- if next loc is unvisited, not flagged, and a boulder
                         game_state(next_loc) <= '1'; -- pickaxe that boulder
                         pickaxe_count <= pickaxe_count - 1; -- lose a pickaxe
                     end if;
                 end if;
                 pickaxe_sel <= '0'; --unselect pickaxe
             elsif shovel = '1' then
-                if (game_state(next_loc) = '0' and (block_types(next_loc) = Bomb or block_types(next_loc) = Empty)) then -- if next loc is unvisited and either a bomb or empty
+                -- a flagged tile is protected: take the flag off first to dig it
+                if (game_state(next_loc) = '0' and flag_state(next_loc) = '0' and (block_types(next_loc) = Bomb or block_types(next_loc) = Empty)) then -- if next loc is unvisited, not flagged, and either a bomb or empty
                     game_state(next_loc) <= '1'; -- uncover
                 end if;
 
-                if (game_state(next_loc) = '0' and block_types(next_loc) = Bomb) then
+                if (game_state(next_loc) = '0' and flag_state(next_loc) = '0' and block_types(next_loc) = Bomb) then
                     if (lives_count > 1) then
                         lives_count <= lives_count - 1;
                     else
