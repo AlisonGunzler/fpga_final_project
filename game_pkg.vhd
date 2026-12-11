@@ -27,7 +27,7 @@ package game_pkg is
   type level_text_t is array (0 to MAP_H - 1) of row_t;
 
   -- constant NUM_LEVELS : integer := 5;
-  constant NUM_LEVELS : integer := 3;
+  constant NUM_LEVELS : integer := 2;
   -- constant LEVEL_1_TEXT : level_text_t := (
   --   "........G*........*...M............*......",
   --   ".....................................*....",
