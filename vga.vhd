@@ -46,6 +46,7 @@ architecture arch of vga is
     signal view_addr  : integer range 0 to NUM_TILES-1;
     signal view_block : block_type;
     signal view_flag  : std_logic;
+    signal view_count : integer range 0 to 15;   -- bombs around that tile
     signal player_x : integer;
     signal player_y : integer;
     signal player_dir : direction_type;
@@ -59,6 +60,14 @@ architecture arch of vga is
 	signal digging : std_logic; -- '1' while the shovel animation shows
 	signal dead : std_logic; -- '1' after the player dies: show GAME OVER
 	signal flags_left : integer range 0 to 99; -- flags the player can still place
+	signal cur_level : integer range 0 to NUM_LEVELS-1; -- the level being played (0 = level 1)
+	signal won : std_logic; -- '1' after finishing the last level: show YOU WIN
+
+	-- LEVEL n: in the gray area under the map, on the right
+	constant LEVEL_TEXT : string(1 to 6) := "LEVEL ";
+	constant LEVEL_X : integer := 500;
+	constant LEVEL_Y : integer := 260;
+	constant WIN_TEXT : string(1 to 9) := " YOU WIN ";
 
 	-- GAME OVER: in the gray area under the map, centered, 2x letters
 	-- (10x14), one every 16 pixels
@@ -114,7 +123,6 @@ architecture arch of vga is
     signal x_1, y_1  : integer range 0 to 1023 := 0;
     signal sx_1, sy_1 : integer range 0 to SPRITE_SIZE - 1 := 0;
     signal dug_1     : std_logic := '0';
-    signal num_1     : integer range 0 to 10 := 0;
     signal player_1  : boolean := false;
 
     -- stage 2 results
@@ -142,6 +150,7 @@ architecture arch of vga is
             view_addr    : in  integer range 0 to NUM_TILES-1;
             view_block   : out block_type;
             view_flag    : out std_logic;
+            view_count   : out integer range 0 to 15;
             game_state_o   : out std_logic_vector(NUM_TILES-1 downto 0);
             player_x_o     : out integer;
             player_y_o     : out integer;
@@ -156,7 +165,9 @@ architecture arch of vga is
 			digging_o	 : out std_logic;
 			dead_o		 : out std_logic;
 			press_o		 : out std_logic_vector(9 downto 0);
-			flags_left_o	 : out integer range 0 to 99
+			flags_left_o	 : out integer range 0 to 99;
+			level_o		 : out integer range 0 to NUM_LEVELS-1;
+			won_o		 : out std_logic
         );
     end component;
 
@@ -179,6 +190,7 @@ begin
 		view_addr       => view_addr,
 		view_block      => view_block,
 		view_flag       => view_flag,
+		view_count      => view_count,
 		game_state_o    => gs,
 		player_x_o      => player_x,
 		player_y_o      => player_y,
@@ -193,7 +205,9 @@ begin
 		digging_o       => digging,
 		dead_o          => dead,
 		press_o         => press_seen,
-		flags_left_o    => flags_left
+		flags_left_o    => flags_left,
+		level_o         => cur_level,
+		won_o           => won
 	);
 
 	sprites : sprite_rom
@@ -403,7 +417,6 @@ begin
 			sx_1 <= sub_col;
 			sy_1 <= sub_row;
 			dug_1 <= gs(view_addr);
-			num_1 <= bomb_map(level)(view_addr);
 			player_1 <= tile_col = player_x and tile_row = player_y;
 		end if;
 	end process;
@@ -521,6 +534,28 @@ begin
 						end if;
 					end if;
 
+					-- LEVEL n, on the right (2x letters, one every 16 pixels)
+					if y >= LEVEL_Y and y < LEVEL_Y + 14 and x >= LEVEL_X and x < LEVEL_X + 7 * 16 then
+						sx := x - LEVEL_X;
+						cell := sx / 16;
+						if cell < 6 then
+							if font_on(LEVEL_TEXT(cell + 1), (sx mod 16) / 2, (y - LEVEL_Y) / 2) then
+								solid := x"FFF";
+							end if;
+						elsif font_on(digit_char(cur_level + 1), (sx mod 16) / 2, (y - LEVEL_Y) / 2) then
+							solid := x"FFF";
+						end if;
+					end if;
+
+					-- YOU WIN in green, where GAME OVER would go, after the last level
+					if won = '1' and y >= GAME_OVER_Y and y < GAME_OVER_Y + 14 and
+					   x >= GAME_OVER_X and x < GAME_OVER_X + 9 * 16 then
+						sx := x - GAME_OVER_X;
+						if font_on(WIN_TEXT(sx / 16 + 1), (sx mod 16) / 2, (y - GAME_OVER_Y) / 2) then
+							solid := x"0F0";
+						end if;
+					end if;
+
 					-- GAME OVER in red under the map once the player has died
 					if dead = '1' and y >= GAME_OVER_Y and y < GAME_OVER_Y + 14 and
 					   x >= GAME_OVER_X and x < GAME_OVER_X + 9 * 16 then
@@ -576,8 +611,8 @@ begin
 					bg := SPRITE_PALETTE(5);  -- the floor color, behind transparent pixels
 
 					-- the bomb count on dug floor tiles (white)
-					if sprite_id = FLOOR_SPRITE and num_1 >= 1 and num_1 <= 8 then
-						if big_char_on(digit_char(num_1), sx_1, sy_1) then
+					if sprite_id = FLOOR_SPRITE and view_count >= 1 and view_count <= 8 then
+						if big_char_on(digit_char(view_count), sx_1, sy_1) then
 							top := true;
 							top_color := SPRITE_PALETTE(2);
 						end if;
