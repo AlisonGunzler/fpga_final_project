@@ -16,7 +16,9 @@ entity vga is
 		green: out   std_logic_vector(1 downto 0);
 		blue:  out   std_logic_vector(1 downto 0);
 		hsync: out   std_logic;
-		vsync: out   std_logic
+		vsync: out   std_logic;
+		-- debug: the two green LEDs show the raw up/down button inputs
+		led:   out   std_logic_vector(1 downto 0)
 	);
 end vga;
 
@@ -44,6 +46,7 @@ architecture arch of vga is
     signal key_count : integer range 0 to 10;
     signal gold_count : integer range 0 to 10;
 	signal onoff : std_logic;
+	signal digging : std_logic; -- '1' while the shovel animation shows
 
     component game is
         port(
@@ -61,7 +64,8 @@ architecture arch of vga is
             shield_count_o : out integer range 0 to 10;
             key_count_o    : out integer range 0 to 10;
             gold_count_o   : out integer range 0 to 10;
-			onoff		 : out std_logic
+			onoff		 : out std_logic;
+			digging_o	 : out std_logic
         );
     end component;
 
@@ -83,10 +87,16 @@ begin
 		shield_count_o  => shield_count,
 		key_count_o     => key_count,
 		gold_count_o    => gold_count,
-		onoff 		  => onoff
+		onoff 		  => onoff,
+		digging_o       => digging
 	);
 
 	tx<='1';
+
+	-- debug: LED 0 lights while the FPGA sees the up input high, LED 1 the down
+	-- input. Press each button and check that only its own LED lights.
+	led(0) <= btn(2);
+	led(1) <= btn(3);
 
 	------------------------------------------------------------------
 	-- Clock management tile
@@ -227,7 +237,7 @@ begin
         blocks, gs, fs,
         player_x, player_y, player_dir,
         tnt_count, pickaxe_count, lives_count,
-        shield_count, key_count, gold_count)
+        shield_count, key_count, gold_count, digging)
 		variable x, y : integer;
 		variable tile_x, tile_y : integer;
 		variable idx : integer;
@@ -350,24 +360,26 @@ begin
 				if tile_x = player_x and tile_y = player_y then
 
 					-- Player always takes priority
+					-- shoveling (for a moment after the shovel button) or standing
 					case player_dir is
 						when UP =>
-							sprite_id := MINER_UP_IDLE;
+							if digging = '1' then sprite_id := MINER_UP_SHOVEL;
+							else sprite_id := MINER_UP_IDLE; end if;
 
 						when DOWN =>
-							sprite_id := MINER_DOWN_IDLE;
+							if digging = '1' then sprite_id := MINER_DOWN_SHOVEL;
+							else sprite_id := MINER_DOWN_IDLE; end if;
 
 						when RIGHT =>
-							sprite_id := MINER_RIGHT_IDLE;
+							if digging = '1' then sprite_id := MINER_RIGHT_SHOVEL;
+							else sprite_id := MINER_RIGHT_IDLE; end if;
 
 						when LEFT =>
-							sprite_id := MINER_RIGHT_IDLE;
+							-- the right-facing sprites, mirrored
+							if digging = '1' then sprite_id := MINER_RIGHT_SHOVEL;
+							else sprite_id := MINER_RIGHT_IDLE; end if;
 							sprite_x := 14 - sprite_x;
 					end case;
-
-				-- Show flags on unrevealed tiles
-				elsif fs(idx) = '1' and gs(idx) = '0' then
-					sprite_id := FLAG_SPRITE;
 
 				-- Bombs and monsters are hidden until revealed
 				elsif blocks(idx) = Bomb or blocks(idx) = Monster then
@@ -413,6 +425,17 @@ begin
 					sprite_y,
 					idx
 				);
+
+				-- A flag on an undug tile is drawn on top of it: where the flag
+				-- sprite is transparent, the tile (e.g. the stone) shows through.
+				-- (idx was set to NUM_TILES above unless the tile is floor, so
+				-- use the tile's own index again here.)
+				if not (tile_x = player_x and tile_y = player_y) and
+				   fs(tile_y * MAP_W + tile_x) = '1' and gs(tile_y * MAP_W + tile_x) = '0' then
+					if sprite_index(FLAG_SPRITE, sprite_x, sprite_y) /= 0 then
+						pixval := SPRITE_PALETTE(sprite_index(FLAG_SPRITE, sprite_x, sprite_y));
+					end if;
+				end if;
 
 				-- Output RGB
 				red   <= pixval(11 downto 10);
