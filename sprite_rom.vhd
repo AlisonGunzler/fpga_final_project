@@ -1,34 +1,30 @@
--- /** sprite_rom.vhd
---  *  description: present more interesting sprites (15x15 for now) **/
+-- sprite_rom.vhd
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.all;
-use IEEE.NUMERIC_STD.all;
+
+use work.game_pkg.all;
 use work.sprite_pkg.all;
 
 entity sprite_rom is
   port (
-    clk     : in  std_logic;
-    addr    : in  std_logic_vector(12 downto 0); -- frame(4:0) & row(3:0) & col(3:0)
-    rgb_out : out std_logic_vector(11 downto 0); -- 12-bit RGB
-    opaque  : out std_logic := '1' -- '0' = transparent pixel
+    clk       : in  std_logic;
+    sprite_id : in  integer range 0 to NUM_SPRITES - 1;
+    x         : in  integer range 0 to SPRITE_SIZE - 1;
+    y         : in  integer range 0 to SPRITE_SIZE - 1;
+    pal_idx   : out integer range 0 to 15 := 0
   );
 end entity;
 
 architecture arch of sprite_rom is
-  
-  signal idx : integer range 0 to 15 := 0;
-
-  begin
-  process(clk)
+  signal sprite_data : rom_t := ROM;   -- a copy of the sprite data, never written: a ROM
+  attribute rom_style : string;
+  attribute rom_style of sprite_data : signal is "block";
+begin
+  process (clk)
   begin
     if rising_edge(clk) then
-      -- find sprite if it's valid
-      if (to_integer(unsigned(addr)) < NUM_SPRITES * 256) then
-        rgb_out <= SPRITE_PALETTE(ROM(to_integer(unsigned(addr))));
-      else
-        opaque <= '0'; -- no such sprite, so make transparent
-      end if;
+      pal_idx <= sprite_data(sprite_id * SPRITE_SIZE * SPRITE_SIZE + y * SPRITE_SIZE + x);
     end if;
   end process;
 end arch;
