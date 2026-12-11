@@ -639,7 +639,7 @@ begin
 					bg := SPRITE_PALETTE(5);  -- the floor color, behind transparent pixels
 
 					-- the bomb count on dug floor tiles (white)
-					if (sprite_id = FLOOR_SPRITE or view_block = Gold or view_block = Key or view_block = Pickaxe or view_block = TNT) and view_count >= 1 and view_count <= 8 then
+					if (sprite_id = FLOOR_SPRITE or view_block = Gold or view_block = Key or view_block = Pickaxe or view_block = TNT or view_block = Shield or view_block = Life) and view_count >= 1 and view_count <= 8 then
 						if big_char_on(digit_char(view_count), sx_1, sy_1) then
 							top := true;
 							top_color := SPRITE_PALETTE(2);
