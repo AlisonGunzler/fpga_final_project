@@ -384,7 +384,6 @@ begin
 
 				-- Empty tiles must be revealed before displaying floor/numbers
 				elsif blocks(idx) = Empty then
-
 					if gs(idx) = '1' then
 						sprite_id := FLOOR_SPRITE;
 					else

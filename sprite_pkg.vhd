@@ -593,7 +593,7 @@ package body sprite_pkg is
   begin
     case b is
       when Bomb => return BOMB_SPRITE;
-      when Empty => return FLOOR_SPRITE;
+      when Empty => return EMPTY_SPRITE;
       when Gold => return GOLD_SPRITE;
       when Pickaxe => return PICKAXE_SPRITE;
       when TNT => return TNT_SPRITE;
