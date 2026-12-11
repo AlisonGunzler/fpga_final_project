@@ -223,7 +223,11 @@ begin
 			
 	end process;
 
-	process(clk, frame)
+	process(hcount, vcount, blank, onoff,
+        blocks, gs, fs,
+        player_x, player_y, player_dir,
+        tnt_count, pickaxe_count, lives_count,
+        shield_count, key_count, gold_count)
 		variable x, y : integer;
 		variable tile_x, tile_y : integer;
 		variable idx : integer;
@@ -344,27 +348,51 @@ begin
 
 				-- Get sprite
 				if tile_x = player_x and tile_y = player_y then
+
+					-- Draw player
 					case player_dir is
 						when UP =>
 							sprite_id := MINER_UP_IDLE;
+
 						when DOWN =>
 							sprite_id := MINER_DOWN_IDLE;
+
 						when RIGHT =>
 							sprite_id := MINER_RIGHT_IDLE;
+
 						when LEFT =>
 							sprite_id := MINER_RIGHT_IDLE;
-							sprite_x := 14 - sprite_x; -- mirror the right-facing miner
+							sprite_x := 14 - sprite_x;
+
 					end case;
 
-				elsif gs(idx) = '1' or blocks(idx) = Unbreakable then
-					-- dug (or a wall, which is always visible): show what's there
+				elsif blocks(idx) = Bomb or blocks(idx) = Monster then
+
+					-- Bombs and monsters are initially hidden
+					if gs(idx) = '1' then
+						sprite_id := block_sprite(blocks(idx));
+
+					elsif fs(idx) = '1' then
+						sprite_id := FLAG_SPRITE;
+
+					else
+						sprite_id := EMPTY_SPRITE;
+					end if;
+
+				elsif blocks(idx) = Door or blocks(idx) = Tunnel then
+
+					-- never hidden
 					sprite_id := block_sprite(blocks(idx));
 
-				elsif fs(idx) = '1' then
-					sprite_id := FLAG_SPRITE; -- Flagged
-
 				else
-					sprite_id := EMPTY_SPRITE; -- not dug yet: unmined stone
+
+					-- All other block types are initially visible
+					if gs(idx) = '1' then
+						sprite_id := FLOOR_SPRITE;
+					else
+						sprite_id := block_sprite(blocks(idx));
+					end if;
+
 				end if;
 
 				-- Only look up the tile's number when drawing floor
