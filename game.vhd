@@ -31,7 +31,8 @@ entity game is
         key_count_o: out integer range 0 to 10 := 0; --inventory
         gold_count_o: out integer range 0 to 10 := 0; --inventory
         onoff: out std_logic := '0';
-        digging_o: out std_logic := '0' -- '1' while the shovel animation should show
+        digging_o: out std_logic := '0'; -- '1' while the shovel animation should show
+        dead_o: out std_logic := '0' -- '1' after the player dies (game over)
     );
 end game;
 
@@ -186,6 +187,7 @@ begin
         end if;
     end process;
     digging_o <= '1' when dig_timer > 0 else '0';
+    dead_o <= dead;
 
     process(clk)
     begin
@@ -199,6 +201,8 @@ begin
             if press(0) = '1' then -- on/off button: turn on and start the level fresh
                 onoff <= '1';
                 need_load <= '1';
+            elsif dead = '1' then
+                null; -- game over: every button except on/off (restart) is ignored
             elsif press(1) = '1' then -- menu button
                 onoff <= '0';
             elsif press(2) = '1' then -- up button
@@ -350,7 +354,7 @@ begin
                         block_types(next_loc) <= Empty;
                         -- logic for collecting key
                     when Monster =>
-                        if (lives_count > 1) then
+                        if (lives_count > 0) then -- a spare life saves you
                             lives_count <= lives_count - 1;
                         else
                             dead <= '1';
@@ -400,7 +404,7 @@ begin
                 end if;
 
                 if (game_state(next_loc) = '0' and flag_state(next_loc) = '0' and block_types(next_loc) = Bomb) then
-                    if (lives_count > 1) then
+                    if (lives_count > 0) then -- a spare life saves you
                         lives_count <= lives_count - 1;
                     else
                         dead <= '1';
