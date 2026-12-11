@@ -8,7 +8,7 @@ use work.game_pkg.ALL;
 entity game is
     generic(
         -- a button must hold steady this many clocks to count (25.2 MHz: 10 ms)
-        DEBOUNCE_CYCLES : integer := 252000;
+        DEBOUNCE_CYCLES : integer := 504000;
         -- how long the shovel animation shows (25.2 MHz: 6300000 = 0.25 s)
         DIG_CYCLES : integer := 6300000
     );
