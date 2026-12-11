@@ -1,830 +1,770 @@
--- game entity that inputs buttons and outputs state for vga
-
 library IEEE;
-use IEEE.STD_LOGIC_1164.ALL;
-use IEEE.NUMERIC_STD.ALL;
+use IEEE.std_logic_1164.all;
+use IEEE.numeric_std.all;
+library UNISIM;
+use UNISIM.vcomponents.all;
 library work;
 use work.game_pkg.ALL;
+use work.sprite_pkg.ALL;
 
-entity game is
-    generic(
-        -- a button must hold steady this many clocks to count (25.2 MHz: 504000 = 20 ms)
-        DEBOUNCE_CYCLES : integer := 504000;
-        -- how long the shovel animation shows (25.2 MHz: 6300000 = 0.25 s)
-        DIG_CYCLES : integer := 6300000;
-        -- how often awake monsters next to the player attack (25200000 = 1 s)
-        ATTACK_CYCLES : integer := 25200000;
-        -- how long the player flashes red after a hit (6300000 = 0.25 s)
-        HURT_CYCLES : integer := 6300000;
-        -- shovel hits it takes to defeat a monster (1 to 3)
-        MONSTER_HP : integer := 2
-    );
-    port(
-        clk:   in    std_logic;
-        btn:   in    std_logic_vector(9 downto 0); -- (on/off, menu, up, down, left, right, tnt, pickaxe, shovel, flag)
-        -- the screen reads the map here: view_block/view_flag come out one
-        -- clock after view_addr goes in
-        view_addr  : in  integer range 0 to NUM_TILES-1;
-        view_block : out block_type;
-        view_flag  : out std_logic;
-        view_count : out integer range 0 to 15;    -- bombs around that tile
-        game_state_o  : out std_logic_vector(NUM_TILES-1 downto 0);
-        player_x_o : out integer;
-        player_y_o : out integer;
-        player_dir_o : out direction_type;
-        tnt_count_o: out integer range 0 to 10 := 0; -- inventory
-        pickaxe_count_o: out integer range 0 to 10 := 0; -- inventory
-        lives_count_o: out integer range 0 to 10 := 0; -- inventory
-        shield_count_o: out integer range 0 to 10 := 0; -- inventory
-        key_count_o: out integer range 0 to 10 := 0; --inventory
-        gold_count_o: out integer range 0 to 10 := 0; --inventory
-        onoff: out std_logic := '0';
-        digging_o: out std_logic := '0'; -- '1' while the shovel animation should show
-        dead_o: out std_logic := '0'; -- '1' after the player dies (game over)
-        press_o: out std_logic_vector(9 downto 0); -- debug: '1' for one clock per registered press
-        flags_left_o: out integer range 0 to 99; -- flags the player can still place
-        level_o: out integer range 0 to NUM_LEVELS-1; -- the level being played (0 = level 1)
-        won_o: out std_logic; -- '1' after finishing the last level
-        hurt_o: out std_logic -- '1' for a moment after a monster hits the player
-    );
-end game;
+-- Draws the game. The map and the sprites are in block RAM, which answers one
+-- clock after it's asked, so each pixel goes through 4 stages, one clock each:
+--   1. from hcount/vcount: which tile and which pixel inside it; ask the map RAM
+--      for that tile
+--   2. with the tile's contents: choose the sprite (or a plain color) and what
+--      goes on top of it (a flag, a number, text); ask the sprite ROM
+--   3. wait for the sprite ROM
+--   4. the final color
+-- hsync and vsync are delayed by the same amount so the picture lines up.
 
-architecture arch of game is
-    component flood_fill is
-        port(
-            clk : in  std_logic;
-            start : in  std_logic;
-            revealed_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- game state
-            open_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- may be opened: empty and not flagged
-            zero_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- empty, no bombs around
-            revealed_out : out std_logic_vector(NUM_TILES - 1 downto 0); -- new game state
-            done : out std_logic -- '1' when finished
-        );
-    end component;
+entity vga is
+	port(
+		clk:   in    std_logic;
+		btn:   in    std_logic_vector(9 downto 0);
+		tx:    out   std_logic;
+		red:   out   std_logic_vector(1 downto 0);
+		green: out   std_logic_vector(1 downto 0);
+		blue:  out   std_logic_vector(1 downto 0);
+		hsync: out   std_logic;
+		vsync: out   std_logic;
+		-- debug: the two green LEDs show the raw up/down button inputs
+		led:   out   std_logic_vector(1 downto 0)
+	);
+end vga;
 
-    component map_ram is
-        port(
-            clk    : in  std_logic;
-            a_addr : in  integer range 0 to NUM_TILES - 1;
-            a_we   : in  std_logic;
-            a_din  : in  std_logic_vector(10 downto 0);
-            a_dout : out std_logic_vector(10 downto 0);
-            b_addr : in  integer range 0 to NUM_TILES - 1;
-            b_dout : out std_logic_vector(10 downto 0)
-        );
-    end component;
+architecture arch of vga is
+    -- The 8 external buttons (btn 2-9) connect their pin to GND when pressed,
+    -- with the FPGA's internal pull-up (PULLUP in game.xdc) holding the pin
+    -- high when released: they read '0' when pressed. The Cmod's own buttons
+    -- (btn 0-1) read '1' when pressed. Flip the external ones here, so that
+    -- everywhere else '1' means pressed.
+    constant ACTIVE_LOW : std_logic_vector(9 downto 0) := "1111111100";
+    signal btn_p : std_logic_vector(9 downto 0);   -- '1' = pressed, for every button
 
-    component level_rom is
-        port(
-            clk  : in  std_logic;
-            addr : in  integer range 0 to NUM_LEVELS * NUM_TILES - 1;
-            data : out std_logic_vector(7 downto 0)
-        );
-    end component;
+    signal clkfb : std_logic;
+    signal clkfx : std_logic;
+    signal hcount : unsigned(9 downto 0) := (others => '0');
+    signal vcount : unsigned(9 downto 0) := (others => '0');
+    signal blank : std_logic;
+    signal frame : std_logic;
 
-    signal game_state  : std_logic_vector(NUM_TILES-1 downto 0) := (others => '0');
-    signal new_game_state : std_logic_vector(NUM_TILES-1 downto 0);
-    signal player_x: integer range 0 to MAP_W-1 := 0; -- x location of player (42 total)
-    signal player_y: integer range 0 to MAP_H-1 := 0; -- y location of player (16 total)
-    signal player_dir: direction_type := Right; -- direction of player facing
-    signal tnt_count: integer range 0 to 10 := 0; -- inventory
-    signal pickaxe_count: integer range 0 to 10 := 0; -- inventory
-    signal lives_count: integer range 0 to 10 := 0; -- inventory
-    signal shield_count: integer range 0 to 10 := 0; -- inventory
-    signal key_count: integer range 0 to 10 := 0; --inventory
-    signal gold_count: integer range 0 to 10 := 0; --inventory
-    signal onoff_s : std_logic := '0'; -- the game is on (the onoff output)
-    signal mine: std_logic := '0'; -- start the flood fill next clock
-    signal dead : std_logic := '0';
-    signal start : std_logic := '0';
-    signal flood_done : std_logic := '0';
-    signal flood_done_d : std_logic := '0';
+    -- which tile (and which pixel inside it) hcount/vcount are on. They count
+    -- along with hcount/vcount, so no dividing by 15 is needed.
+    signal tile_col : integer range 0 to 63 := 0;
+    signal tile_row : integer range 0 to 31 := 0;
+    signal sub_col  : integer range 0 to SPRITE_SIZE - 1 := 0;
+    signal sub_row  : integer range 0 to SPRITE_SIZE - 1 := 0;
 
-    -- flags: you get one per mine in the level. Placing one counts down,
-    -- taking one off (or TNT blowing up a flagged tile) gives it back.
-    type mines_t is array(0 to NUM_LEVELS-1) of integer range 0 to 99;
-    function count_mines return mines_t is
-        variable n : mines_t := (others => 0);
+    -- sync, delayed to match the 4 pixel stages
+    signal hsync_1, vsync_1 : std_logic := '1';   -- from hcount/vcount (stage 1)
+    signal hsync_d, vsync_d : std_logic_vector(2 downto 0) := (others => '1');
+
+    -- from the game
+    signal gs : std_logic_vector(NUM_TILES-1 downto 0);
+    signal view_addr  : integer range 0 to NUM_TILES-1;
+    signal view_block : block_type;
+    signal view_flag  : std_logic;
+    signal view_count : integer range 0 to 15;   -- bombs around that tile
+    signal player_x : integer;
+    signal player_y : integer;
+    signal player_dir : direction_type;
+    signal tnt_count : integer range 0 to 10;
+    signal pickaxe_count : integer range 0 to 10;
+    signal lives_count : integer range 0 to 10;
+    signal shield_count : integer range 0 to 10;
+    signal key_count : integer range 0 to 10;
+    signal gold_count : integer range 0 to 10;
+	signal onoff : std_logic;
+	signal digging : std_logic; -- '1' while the shovel animation shows
+	signal dead : std_logic; -- '1' after the player dies: show GAME OVER
+	signal flags_left : integer range 0 to 99; -- flags the player can still place
+	signal cur_level : integer range 0 to NUM_LEVELS-1; -- the level being played (0 = level 1)
+	signal won : std_logic; -- '1' after finishing the last level: show YOU WIN
+	signal hurt : std_logic; -- '1' for a moment after a monster hits: the miner flashes red
+
+	-- LEVEL n: in the gray area under the map, on the right
+	constant LEVEL_TEXT : string(1 to 6) := "LEVEL ";
+	constant LEVEL_X : integer := 500;
+	constant LEVEL_Y : integer := 260;
+	constant WIN_TEXT : string(1 to 9) := " YOU WIN ";
+
+	-- GAME OVER: in the gray area under the map, centered, 2x letters
+	-- (10x14), one every 16 pixels
+	constant GAME_OVER_TEXT : string(1 to 9) := "GAME OVER";
+	constant GAME_OVER_X : integer := 320 - (9 * 16) / 2;
+	constant GAME_OVER_Y : integer := 320;
+
+	-- Button tester (debug), in the gray area under the map. For each button:
+	-- a label, a box that's green while the FPGA sees the pin high, and a
+	-- digit that counts the presses the game registered (after debouncing).
+	-- (The box is green while the button is pressed.)
+	-- Set DEBUG_BUTTONS to false to hide it.
+	constant DEBUG_BUTTONS : boolean := true;
+	constant BTN_LABELS : string(1 to 10) := "OMUDLRTPSF";  -- on/off, menu, up, down, left, right, tnt, pickaxe, shovel, flag
+	constant DBG_X : integer := 16;   -- one column every 32 pixels
+	constant DBG_Y : integer := 260;
+	type press_count_t is array(0 to 9) of integer range 0 to 9;
+	signal press_seen  : std_logic_vector(9 downto 0);
+	signal press_count : press_count_t := (others => 0);
+
+    -- start screen (shown while the game is off). Sizes are powers of two so
+    -- finding the letter / pixel needs no dividers, only bit shifts.
+    signal frame_count : unsigned(5 downto 0) := (others => '0');  -- counts frames
+    constant TITLE_TEXT : string(1 to 11) := "MINESWEEPER";
+    constant TITLE_X    : integer := 150;  -- 4x letters, one every 32 pixels
+    constant TITLE_Y    : integer := 100;
+    constant SUB_TEXT   : string(1 to 9)  := "ADVENTURE";
+    constant SUB_X      : integer := 251;  -- 2x letters, one every 16 pixels
+    constant SUB_Y      : integer := 145;
+    constant PICS_X     : integer := 226;  -- bomb, miner, gold at 4x, one every 64 pixels
+    constant PICS_Y     : integer := 200;
+    constant PRESS_TEXT : string(1 to 11) := "PRESS START";
+    constant PRESS_X    : integer := 235;
+    constant PRESS_Y    : integer := 320;
+
+    -- inventory bar: 7 slots of 85 pixels (the 6 items, then the flags left)
+    constant HUD_X : integer := 10;
+    constant HUD_Y : integer := 442;
+
+    -- is pixel (fx, fy) of the 5x7 letter c lit?
+    function font_on(c : character; fx, fy : integer) return boolean is
+        variable a : alphanum_t;
     begin
-        for l in 0 to NUM_LEVELS-1 loop
-            for t in 0 to NUM_TILES-1 loop
-                if level_map(l)(t) = Bomb then n(l) := n(l) + 1; end if;
-            end loop;
-        end loop;
-        return n;
-    end function;
-    constant MINES : mines_t := count_mines;   -- mines in each level
-    signal flags_left : integer range 0 to 99 := MINES(0);
-
-    -- levels
-    signal cur_level : integer range 0 to NUM_LEVELS-1 := 0;  -- 0 = level 1
-    signal won       : std_logic := '0';
-    signal keep_inv  : std_logic := '0';   -- loading the next level: keep the inventory
-    signal rom_data  : std_logic_vector(7 downto 0);
-    signal rom_addr  : integer range 0 to NUM_LEVELS * NUM_TILES - 1;
-    -- for the flood fill, which needs every tile at once:
-    --   open_tiles: empty and not flagged (the flood fill may open it)
-    --   zero_tiles: empty with no bombs around (it spreads from there)
-    -- Filled in while the level loads (shifted in, one tile per clock, so
-    -- that costs no extra logic); a flag clears / restores its open bit.
-    signal open_tiles : std_logic_vector(NUM_TILES-1 downto 0) := (others => '0');
-    signal zero_tiles : std_logic_vector(NUM_TILES-1 downto 0) := (others => '0');
-
-    -- Every action works on ONE target tile: a button press picks the tile
-    -- (the one moved into, dug, flagged, or each tile of the TNT blast) and the
-    -- action happens once its contents have come out of the map RAM.
-    type action_type is (A_NONE, A_MOVE, A_PICKAXE, A_SHOVEL, A_FLAG, A_TNT, A_SCAN);
-    signal action : action_type := A_NONE;
-    signal tgt_x : integer range 0 to MAP_W-1 := 0;
-    signal tgt_y : integer range 0 to MAP_H-1 := 0;
-    signal tgt   : integer range 0 to NUM_TILES-1;
-    signal tnt_k : integer range 0 to 9 := 0;     -- which tile of the 3x3 blast is next
-    signal tnt_valid : std_logic := '0';          -- tgt holds a blast tile to act on
-    signal flags_back : integer range 0 to 9 := 0; -- flags the TNT blast has given back so far
-    signal rd_wait : integer range 0 to 2 := 0;   -- clocks until the RAM data is ready
-
-    -- monsters: once every ATTACK_CYCLES the 4 tiles around the player are
-    -- checked (A_SCAN) for awake monsters; if there is one, the player is hit
-    signal atk_timer  : integer range 0 to ATTACK_CYCLES := 0;
-    signal atk_due    : std_logic := '0';   -- time for the monsters to attack
-    signal scan_k     : integer range 0 to 4 := 0;   -- which neighbor is next
-    signal scan_valid : std_logic := '0';   -- tgt holds a neighbor to check
-    signal adj        : std_logic := '0';   -- an awake monster is next to the player
-    signal hurt_timer : integer range 0 to HURT_CYCLES := 0;
-    -- button presses waiting to be handled (a press that comes while the game
-    -- is busy with an action is kept until it's free)
-    signal pend : std_logic_vector(9 downto 0) := (others => '0');
-
-    -- map RAM, port A (the game's side)
-    signal ram_rd_addr : integer range 0 to NUM_TILES-1 := 0;  -- tile to read
-    signal ram_wr_addr : integer range 0 to NUM_TILES-1 := 0;  -- tile to write
-    signal ram_we   : std_logic := '0';
-    signal ram_din  : std_logic_vector(10 downto 0) := (others => '0');
-    signal ram_addr : integer range 0 to NUM_TILES-1;
-    signal ram_dout : std_logic_vector(10 downto 0);
-    signal view_dout : std_logic_vector(10 downto 0);
-
-    -- level loading: '1' at power-up, when the on/off button is pressed, and
-    -- when the player leaves a level. Loading copies the level from the level
-    -- ROM into the map RAM, one tile per clock.
-    signal need_load : std_logic := '1';
-    signal loading   : std_logic := '0';
-    signal load_i    : integer range 0 to NUM_TILES := 0;
-
-    -- buttons: synchronized, debounced, and turned into one-clock "press" pulses
-    type count_array is array(0 to 9) of integer range 0 to DEBOUNCE_CYCLES;
-    signal btn_sync1, btn_sync2 : std_logic_vector(9 downto 0) := (others => '0');
-    signal btn_stable : std_logic_vector(9 downto 0) := (others => '0');
-    signal btn_count  : count_array := (others => 0);
-    signal press      : std_logic_vector(9 downto 0) := (others => '0');
-
-    -- shovel animation: counts down from DIG_CYCLES after each shovel press
-    signal dig_timer  : integer range 0 to DIG_CYCLES := 0;
-
-    -- can the player move into a tile holding blk? (dug = '1' if it's been
-    -- dug, flag = '1' if it has a flag: flagged tiles are off limits,
-    -- have_key: a door needs a key)
-    function can_move(blk : block_type; dug : std_logic; flag : std_logic; have_key : boolean) return boolean is
-    begin
-        if flag = '1' then
+        if fx < 0 or fx > 4 or fy < 0 or fy > 6 then
             return false;
         end if;
-        case blk is
-            when Lives | Shield | Key | Pickaxe | TNT | Gold | Tunnel =>
-                return true;
-            when Door =>
-                return have_key;
-            when Empty | Boulder =>
-                return dug = '1';
-            when Monster =>
-                return false;   -- defeat it first
-            when others =>
-                return false;
-        end case;
+        a := alphanum5x7(c);
+        return a(fy * 5 + fx) = '1';
     end function;
+
+    -- stage 1 results (for the pixel the RAM is reading the tile of)
+    signal vis_1     : boolean := false;   -- visible, game on
+    signal start_1   : boolean := false;   -- visible, game off: start screen
+    signal x_1, y_1  : integer range 0 to 1023 := 0;
+    signal sx_1, sy_1 : integer range 0 to SPRITE_SIZE - 1 := 0;
+    signal dug_1     : std_logic := '0';
+    signal player_1  : boolean := false;
+
+    -- stage 2 results
+    signal use_sprite_2 : boolean := false;        -- the color comes from the sprite ROM
+    signal solid_2      : sprite_color_t := x"000"; -- otherwise this color
+    signal bg_2         : sprite_color_t := x"000"; -- behind transparent sprite pixels
+    signal top_2        : boolean := false;        -- something on top: a flag, a number
+    signal top_color_2  : sprite_color_t := x"000";
+    signal sprite_id_2  : integer range 0 to NUM_SPRITES - 1 := 0;
+    signal sprite_x_2   : integer range 0 to SPRITE_SIZE - 1 := 0;
+    signal sprite_y_2   : integer range 0 to SPRITE_SIZE - 1 := 0;
+    signal red_2        : boolean := false;        -- the hurt miner: his pixels in red
+
+    -- stage 3 results (stage 2, one clock later, next to the sprite ROM's answer)
+    signal use_sprite_3 : boolean := false;
+    signal solid_3      : sprite_color_t := x"000";
+    signal bg_3         : sprite_color_t := x"000";
+    signal top_3        : boolean := false;
+    signal top_color_3  : sprite_color_t := x"000";
+    signal pal_idx_3    : integer range 0 to 15;
+    signal red_3        : boolean := false;
+
+    component game is
+        port(
+            clk          : in std_logic;
+            btn          : in std_logic_vector(9 downto 0);
+            view_addr    : in  integer range 0 to NUM_TILES-1;
+            view_block   : out block_type;
+            view_flag    : out std_logic;
+            view_count   : out integer range 0 to 15;
+            game_state_o   : out std_logic_vector(NUM_TILES-1 downto 0);
+            player_x_o     : out integer;
+            player_y_o     : out integer;
+            player_dir_o   : out direction_type;
+            tnt_count_o    : out integer range 0 to 10;
+            pickaxe_count_o: out integer range 0 to 10;
+            lives_count_o  : out integer range 0 to 10;
+            shield_count_o : out integer range 0 to 10;
+            key_count_o    : out integer range 0 to 10;
+            gold_count_o   : out integer range 0 to 10;
+			onoff		 : out std_logic;
+			digging_o	 : out std_logic;
+			dead_o		 : out std_logic;
+			press_o		 : out std_logic_vector(9 downto 0);
+			flags_left_o	 : out integer range 0 to 99;
+			level_o		 : out integer range 0 to NUM_LEVELS-1;
+			won_o		 : out std_logic;
+			hurt_o		 : out std_logic
+        );
+    end component;
+
+    component sprite_rom is
+        port(
+            clk       : in  std_logic;
+            sprite_id : in  integer range 0 to NUM_SPRITES - 1;
+            x         : in  integer range 0 to SPRITE_SIZE - 1;
+            y         : in  integer range 0 to SPRITE_SIZE - 1;
+            pal_idx   : out integer range 0 to 15
+        );
+    end component;
 
 begin
 
-    -- the flood fill opens up the empty area around a dug tile; it runs after
-    -- the shovel, the pickaxe and TNT (not at the start: the player digs first)
-    flood_fill_inst : flood_fill port map (clk=>clk, start=>start,
-                                           revealed_in=>game_state,
-                                           open_in=>open_tiles, zero_in=>zero_tiles,
-                                           revealed_out=>new_game_state,
-                                           done=>flood_done
-                                          );
+    game_inst : game
+	port map (
+		clk             => clkfx,
+		btn             => btn_p,
+		view_addr       => view_addr,
+		view_block      => view_block,
+		view_flag       => view_flag,
+		view_count      => view_count,
+		game_state_o    => gs,
+		player_x_o      => player_x,
+		player_y_o      => player_y,
+		player_dir_o    => player_dir,
+		tnt_count_o     => tnt_count,
+		pickaxe_count_o => pickaxe_count,
+		lives_count_o   => lives_count,
+		shield_count_o  => shield_count,
+		key_count_o     => key_count,
+		gold_count_o    => gold_count,
+		onoff           => onoff,
+		digging_o       => digging,
+		dead_o          => dead,
+		press_o         => press_seen,
+		flags_left_o    => flags_left,
+		level_o         => cur_level,
+		won_o           => won,
+		hurt_o          => hurt
+	);
 
-    -- the map, in block RAM. Port A: a write goes to ram_wr_addr, otherwise
-    -- the game reads ram_rd_addr. Port B: the screen.
-    ram_addr <= ram_wr_addr when ram_we = '1' else ram_rd_addr;
-    map_inst : map_ram port map (clk=>clk, a_addr=>ram_addr, a_we=>ram_we, a_din=>ram_din,
-                                 a_dout=>ram_dout, b_addr=>view_addr, b_dout=>view_dout);
-    view_block <= code_block(view_dout(3 downto 0));
-    view_count <= to_integer(unsigned(view_dout(7 downto 4)));
-    view_flag  <= view_dout(8);
+	sprites : sprite_rom
+	port map (
+		clk       => clkfx,
+		sprite_id => sprite_id_2,
+		x         => sprite_x_2,
+		y         => sprite_y_2,
+		pal_idx   => pal_idx_3
+	);
 
-    -- the levels, in block RAM: while loading, read tile load_i of this level
-    rom_addr <= cur_level * NUM_TILES + load_i when load_i < NUM_TILES else cur_level * NUM_TILES;
-    levels_inst : level_rom port map (clk=>clk, addr=>rom_addr, data=>rom_data);
+	tx<='1';
 
-    -- debounce: a button only changes state after it has read the same value for
-    -- DEBOUNCE_CYCLES clocks in a row; press(i) is '1' for one clock when button i
-    -- goes from released to pressed, so holding a button acts only once
-    debounce : process(clk)
-    begin
-        if rising_edge(clk) then
-            btn_sync1 <= btn;          -- two flip-flops: buttons aren't synced to clk
-            btn_sync2 <= btn_sync1;
-            press <= (others => '0');
-            for i in 0 to 9 loop
-                if btn_sync2(i) = btn_stable(i) then
-                    btn_count(i) <= 0;
-                elsif btn_count(i) = DEBOUNCE_CYCLES - 1 then
-                    btn_count(i) <= 0;
-                    btn_stable(i) <= btn_sync2(i);
-                    if btn_sync2(i) = '1' then
-                        press(i) <= '1';
-                    end if;
-                else
-                    btn_count(i) <= btn_count(i) + 1;
-                end if;
-            end loop;
-        end if;
-    end process;
+	-- debug: LED 0 lights while the up button is pressed, LED 1 while down is.
+	-- Press each button and check that only its own LED lights.
+	btn_p <= btn xor ACTIVE_LOW;
+	led(0) <= btn_p(2);
+	led(1) <= btn_p(3);
 
-    -- shovel animation: show the shoveling miner for DIG_CYCLES clocks after
-    -- each press of the shovel button (pressing again restarts it)
-    dig_anim : process(clk)
-    begin
-        if rising_edge(clk) then
-            if press(8) = '1' and dead = '0' then
-                dig_timer <= DIG_CYCLES;
-            elsif dig_timer > 0 then
-                dig_timer <= dig_timer - 1;
-            end if;
-        end if;
-    end process;
+	------------------------------------------------------------------
+	-- Clock management tile
+	--
+	-- Input clock: 12 MHz
+	-- Output clock: 25.2 MHz
+	--
+	-- CLKFBOUT_MULT_F: 50.875
+	-- CLKOUT0_DIVIDE_F: 24.250
+	-- DIVCLK_DIVIDE: 1
+	------------------------------------------------------------------
+	cmt: MMCME2_BASE generic map (
+		-- Jitter programming (OPTIMIZED, HIGH, LOW)
+		BANDWIDTH=>"OPTIMIZED",
+		-- Multiply value for all CLKOUT (2.000-64.000).
+		CLKFBOUT_MULT_F=>50.875,
+		-- Phase offset in degrees of CLKFB (-360.000-360.000).
+		CLKFBOUT_PHASE=>0.0,
+		-- Input clock period in ns to ps resolution (i.e. 33.333 is 30 MHz).
+		CLKIN1_PERIOD=>83.333,
+		-- Divide amount for each CLKOUT (1-128)
+		CLKOUT1_DIVIDE=>1,
+		CLKOUT2_DIVIDE=>1,
+		CLKOUT3_DIVIDE=>1,
+		CLKOUT4_DIVIDE=>1,
+		CLKOUT5_DIVIDE=>1,
+		CLKOUT6_DIVIDE=>1,
+		-- Divide amount for CLKOUT0 (1.000-128.000):
+		CLKOUT0_DIVIDE_F=>24.250,
+		-- Duty cycle for each CLKOUT (0.01-0.99):
+		CLKOUT0_DUTY_CYCLE=>0.5,
+		CLKOUT1_DUTY_CYCLE=>0.5,
+		CLKOUT2_DUTY_CYCLE=>0.5,
+		CLKOUT3_DUTY_CYCLE=>0.5,
+		CLKOUT4_DUTY_CYCLE=>0.5,
+		CLKOUT5_DUTY_CYCLE=>0.5,
+		CLKOUT6_DUTY_CYCLE=>0.5,
+		-- Phase offset for each CLKOUT (-360.000-360.000):
+		CLKOUT0_PHASE=>0.0,
+		CLKOUT1_PHASE=>0.0,
+		CLKOUT2_PHASE=>0.0,
+		CLKOUT3_PHASE=>0.0,
+		CLKOUT4_PHASE=>0.0,
+		CLKOUT5_PHASE=>0.0,
+		CLKOUT6_PHASE=>0.0,
+		-- Cascade CLKOUT4 counter with CLKOUT6 (FALSE, TRUE)
+		CLKOUT4_CASCADE=>FALSE,
+		-- Master division value (1-106)
+		DIVCLK_DIVIDE=>1,
+		-- Reference input jitter in UI (0.000-0.999).
+		REF_JITTER1=>0.0,
+		-- Delays DONE until MMCM is locked (FALSE, TRUE)
+		STARTUP_WAIT=>FALSE
+	) port map (
+		-- User Configurable Clock Outputs:
+		CLKOUT0=>clkfx,  -- 1-bit output: CLKOUT0
+		CLKOUT0B=>open,  -- 1-bit output: Inverted CLKOUT0
+		CLKOUT1=>open,   -- 1-bit output: CLKOUT1
+		CLKOUT1B=>open,  -- 1-bit output: Inverted CLKOUT1
+		CLKOUT2=>open,   -- 1-bit output: CLKOUT2
+		CLKOUT2B=>open,  -- 1-bit output: Inverted CLKOUT2
+		CLKOUT3=>open,   -- 1-bit output: CLKOUT3
+		CLKOUT3B=>open,  -- 1-bit output: Inverted CLKOUT3
+		CLKOUT4=>open,   -- 1-bit output: CLKOUT4
+		CLKOUT5=>open,   -- 1-bit output: CLKOUT5
+		CLKOUT6=>open,   -- 1-bit output: CLKOUT6
+		-- Clock Feedback Output Ports:
+		CLKFBOUT=>clkfb,-- 1-bit output: Feedback clock
+		CLKFBOUTB=>open, -- 1-bit output: Inverted CLKFBOUT
+		-- MMCM Status Ports:
+		LOCKED=>open,    -- 1-bit output: LOCK
+		-- Clock Input:
+		CLKIN1=>clk,   -- 1-bit input: Clock
+		-- MMCM Control Ports:
+		PWRDWN=>'0',     -- 1-bit input: Power-down
+		RST=>'0',        -- 1-bit input: Reset
+		-- Clock Feedback Input Port:
+		CLKFBIN=>clkfb  -- 1-bit input: Feedback clock
+	);
 
-    tgt <= tgt_y * MAP_W + tgt_x;
+	------------------------------------------------------------------
+	-- VGA display counters
+	--
+	-- Pixel clock: 25.175 MHz (actual: 25.2 MHz)
+	-- Horizontal count (active low sync):
+	--     0 to 639: Active video
+	--     640 to 799: Horizontal blank
+	--     656 to 751: Horizontal sync (active low)
+	-- Vertical count (active low sync):
+	--     0 to 479: Active video
+	--     480 to 524: Vertical blank
+	--     490 to 491: Vertical sync (active low)
+	------------------------------------------------------------------
+	process(clkfx)
+	begin
+		if rising_edge(clkfx) then
+			-- Pixel position counters
+			if (hcount>=to_unsigned(799,10)) then
+				hcount<=(others=>'0');
+				if (vcount>=to_unsigned(524,10)) then
+					vcount<=(others=>'0');
+				else
+					vcount<=vcount+1;
+				end if;
+			else
+				hcount<=hcount+1;
+			end if;
 
-    process(clk)
-        variable blk : block_type;   -- what's at the target tile (from the map RAM)
-        variable flg : std_logic;    -- is the target tile flagged
-        variable dug : std_logic;    -- has the target tile been dug
-        variable nx  : integer range -1 to MAP_W;
-        variable ny  : integer range -1 to MAP_H;
-        variable hp  : integer range 0 to 3;     -- the target monster's health
-        variable p   : std_logic_vector(9 downto 0);  -- presses to handle
-        variable awake_here : boolean;            -- the scanned tile has an awake monster
+			-- Tile counters, for the hcount/vcount values of the next clock.
+			-- Columns restart where the map starts on each line; rows restart
+			-- where the map starts in each frame.
+			if hcount = to_unsigned(GRID_START_X - 1, 10) then
+				tile_col <= 0;
+				sub_col <= 0;
+			elsif sub_col = SPRITE_SIZE - 1 then
+				sub_col <= 0;
+				if tile_col < 63 then tile_col <= tile_col + 1; end if;
+			else
+				sub_col <= sub_col + 1;
+			end if;
+			if hcount >= to_unsigned(799, 10) then   -- vcount moves to the next line
+				if vcount = to_unsigned(GRID_START_Y - 1, 10) then
+					tile_row <= 0;
+					sub_row <= 0;
+				elsif sub_row = SPRITE_SIZE - 1 then
+					sub_row <= 0;
+					if tile_row < 31 then tile_row <= tile_row + 1; end if;
+				else
+					sub_row <= sub_row + 1;
+				end if;
+			end if;
 
-        -- choose tile (x, y) as the target and start reading it from the RAM
-        procedure aim(x : integer; y : integer) is
-        begin
-            tgt_x <= x;
-            tgt_y <= y;
-            ram_rd_addr <= y * MAP_W + x;
-            rd_wait <= 2;
-        end procedure;
-        -- write the target tile in the RAM: what's there, and its flag
-        procedure write_tgt(b : block_type; f : std_logic) is
-        begin
-            ram_we <= '1';
-            ram_wr_addr <= tgt;
-            ram_din <= ram_dout(10 downto 9) & f & ram_dout(7 downto 4) & block_code(b);  -- the bomb count stays
-        end procedure;
-        -- set the health of the monster on the target tile
-        procedure write_hp(new_hp : integer) is
-        begin
-            ram_we <= '1';
-            ram_wr_addr <= tgt;
-            ram_din <= std_logic_vector(to_unsigned(new_hp, 2)) & ram_dout(8 downto 0);
-        end procedure;
-        -- a monster hits the player: a shield blocks it, then lives, then game over
-        procedure get_hit is
-        begin
-            if shield_count > 0 then
-                shield_count <= shield_count - 1;
-            elsif lives_count > 0 then
-                lives_count <= lives_count - 1;
-            else
-                dead <= '1';
-            end if;
-            hurt_timer <= HURT_CYCLES;
-        end procedure;
-    begin
-        if rising_edge(clk) then
-            -- copy the flood fill result once, on the clock its done goes high
-            flood_done_d <= flood_done;
-            if flood_done = '1' and flood_done_d = '0' then
-                game_state <= new_game_state;
-            end if;
+			-- button tester: count each registered press (0-9, then 0 again)
+			for i in 0 to 9 loop
+				if press_seen(i) = '1' then
+					if press_count(i) = 9 then press_count(i) <= 0;
+					else press_count(i) <= press_count(i) + 1; end if;
+				end if;
+			end loop;
 
-            mine <= '0';
-            ram_we <= '0';
-            blk := code_block(ram_dout(3 downto 0));  -- the target tile, from the RAM
-            flg := ram_dout(8);
-            hp  := to_integer(unsigned(ram_dout(10 downto 9)));
-            p := pend or press;       -- new presses, plus any still waiting
-            pend <= p;                -- (cleared below once they're handled)
+			-- Sync, blank and frame
+			if (hcount>=to_unsigned(656,10)) and
+				(hcount<=to_unsigned(751,10)) then
+				hsync_1<='0';
+			else
+				hsync_1<='1';
+			end if;
+			if (vcount>=to_unsigned(490,10)) and
+				(vcount<=to_unsigned(491,10)) then
+				vsync_1<='0';
+			else
+				vsync_1<='1';
+			end if;
+			if (hcount>=to_unsigned(640,10)) or
+				(vcount>=to_unsigned(480,10)) then
+				blank<='1';
+			else
+				blank<='0';
+			end if;
+			if (hcount=to_unsigned(640,10)) and
+				(vcount=to_unsigned(479,10)) then
+				frame<='1';
+				frame_count <= frame_count + 1;  -- for the blinking PRESS START
+			else
+				frame<='0';
+			end if;
 
-            if hurt_timer > 0 then
-                hurt_timer <= hurt_timer - 1;
-            end if;
-            -- the monsters' clock: time to attack once every ATTACK_CYCLES
-            if onoff_s = '1' and loading = '0' and dead = '0' and won = '0' then
-                if atk_timer >= ATTACK_CYCLES - 1 then
-                    atk_timer <= 0;
-                    atk_due <= '1';
-                else
-                    atk_timer <= atk_timer + 1;
-                end if;
-            end if;
-            dug := game_state(tgt);
+			-- delay sync by 3 more clocks, to line up with the colors (stage 4)
+			hsync_d <= hsync_d(1 downto 0) & hsync_1;
+			vsync_d <= vsync_d(1 downto 0) & vsync_1;
+		end if;
+	end process;
+	hsync <= hsync_d(2);
+	vsync <= vsync_d(2);
 
-            if loading = '1' then
-                -- copy the level from the level ROM into the map RAM, one tile
-                -- per clock (no flags). The ROM answers a clock late, so tile
-                -- load_i-1 is written while tile load_i is being read.
-                if load_i > 0 then
-                    ram_we <= '1';
-                    ram_wr_addr <= load_i - 1;
-                    ram_din <= "000" & rom_data;   -- no flag, no monster health yet
-                    -- and the flood fill's masks, shifted in from the top
-                    if rom_data(3 downto 0) = block_code(Empty) then
-                        open_tiles <= '1' & open_tiles(NUM_TILES-1 downto 1);
-                        if rom_data(7 downto 4) = "0000" then
-                            zero_tiles <= '1' & zero_tiles(NUM_TILES-1 downto 1);
-                        else
-                            zero_tiles <= '0' & zero_tiles(NUM_TILES-1 downto 1);
-                        end if;
-                    else
-                        open_tiles <= '0' & open_tiles(NUM_TILES-1 downto 1);
-                        zero_tiles <= '0' & zero_tiles(NUM_TILES-1 downto 1);
-                    end if;
-                end if;
-                if load_i = NUM_TILES then
-                    loading <= '0';
-                else
-                    load_i <= load_i + 1;
-                end if;
+	------------------------------------------------------------------
+	-- Stage 1: which tile; the map RAM gets its address now
+	------------------------------------------------------------------
+	-- the tile hcount/vcount are on (0 when outside the map: not drawn anyway)
+	view_addr <= tile_row * MAP_W + tile_col when tile_col < MAP_W and tile_row < MAP_H else 0;
 
-            elsif action /= A_NONE and rd_wait /= 0 then
-                rd_wait <= rd_wait - 1;   -- waiting for the RAM
+	stage1 : process(clkfx)
+	begin
+		if rising_edge(clkfx) then
+			-- visible area, from hcount/vcount themselves (blank is one clock behind them)
+			vis_1 <= hcount < 640 and vcount < 480 and onoff = '1';
+			start_1 <= hcount < 640 and vcount < 480 and onoff = '0';
+			x_1 <= to_integer(hcount);
+			y_1 <= to_integer(vcount);
+			sx_1 <= sub_col;
+			sy_1 <= sub_row;
+			dug_1 <= gs(view_addr);
+			player_1 <= tile_col = player_x and tile_row = player_y;
+		end if;
+	end process;
 
-            else
-            case action is
-                when A_NONE =>
-                    -- a button press picks the target tile
-                    nx := player_x;
-                    ny := player_y;
-                    case player_dir is      -- the tile in front of the player
-                        when Up    => ny := player_y - 1;
-                        when Down  => ny := player_y + 1;
-                        when Left  => nx := player_x - 1;
-                        when Right => nx := player_x + 1;
-                    end case;
+	------------------------------------------------------------------
+	-- Stage 2: the tile's contents are out of the map RAM; choose what to
+	-- draw, and ask the sprite ROM for the pixel
+	------------------------------------------------------------------
+	stage2 : process(clkfx)
+		variable x, y        : integer range 0 to 1023;
+		variable sx, sy      : integer range 0 to 1023;  -- position inside a block
+		variable cell        : integer range 0 to 63;    -- which letter / picture / button
+		variable item_idx    : integer range 0 to 7;
+		variable item_x      : integer range 0 to 127;
+		variable sprite_id   : integer range 0 to NUM_SPRITES - 1;
+		variable sprite_x    : integer range 0 to 14;
+		variable sprite_y    : integer range 0 to 14;
+		variable count_val   : integer range 0 to 99;
+		variable use_sprite  : boolean;
+		variable top         : boolean;
+		variable top_color   : sprite_color_t;
+		variable solid       : sprite_color_t;
+		variable bg          : sprite_color_t;
+		variable flag_px     : integer range 0 to 15;
+		variable red_px      : boolean;
+	begin
+		if rising_edge(clkfx) then
+			solid := x"000";
+			bg := x"000";
+			use_sprite := false;
+			top := false;
+			top_color := x"000";
+			red_px := false;
+			sprite_id := 0;
+			sprite_x := 0;
+			sprite_y := 0;
+			x := x_1;
+			y := y_1;
 
-                    pend <= (others => '0');   -- the presses are handled (or ignored) now
+			if vis_1 then
+				if y >= 420 then
+					----------------------------------------------------------
+					-- inventory bar: 7 slots of 85 pixels: the 6 items, then
+					-- the flags left. Brown background across the entire bar.
+					----------------------------------------------------------
+					solid := SPRITE_PALETTE(7);
 
-                    if p(0) = '1' then -- on/off button: turn on and start again from level 1
-                        onoff_s <= '1';
-                        need_load <= '1';
-                        cur_level <= 0;
-                        keep_inv <= '0';
-                    elsif dead = '1' or won = '1' then
-                        null; -- game over / won: every button except on/off (restart) is ignored
-                    elsif p(1) = '1' then -- menu button
-                        onoff_s <= '0';
-                    elsif p(2) = '1' or p(3) = '1' or p(4) = '1' or p(5) = '1' then
-                        -- move: face that way, and try to step into the next tile
-                        nx := player_x;
-                        ny := player_y;
-                        if p(2) = '1' then player_dir <= Up;    ny := player_y - 1;
-                        elsif p(3) = '1' then player_dir <= Down;  ny := player_y + 1;
-                        elsif p(4) = '1' then player_dir <= Left;  nx := player_x - 1;
-                        else                      player_dir <= Right; nx := player_x + 1;
-                        end if;
-                        if nx >= 0 and nx < MAP_W and ny >= 0 and ny < MAP_H then
-                            aim(nx, ny);
-                            action <= A_MOVE;
-                        end if;
-                    elsif p(6) = '1' then -- tnt button
-                        if tnt_count > 0 then
-                            tnt_k <= 0;
-                            tnt_valid <= '0';
-                            flags_back <= 0;
-                            rd_wait <= 0;
-                            action <= A_TNT;
-                        end if;
-                    elsif p(7) = '1' or p(8) = '1' or p(9) = '1' then
-                        -- pickaxe / shovel / flag: the tile in front, if it's on the map
-                        if nx >= 0 and nx < MAP_W and ny >= 0 and ny < MAP_H then
-                            aim(nx, ny);
-                            if p(7) = '1' then action <= A_PICKAXE;
-                            elsif p(8) = '1' then action <= A_SHOVEL;
-                            else action <= A_FLAG;
-                            end if;
-                        end if;
-                    elsif atk_due = '1' then
-                        -- the monsters' turn: check the 4 tiles around the player
-                        atk_due <= '0';
-                        scan_k <= 0;
-                        scan_valid <= '0';
-                        adj <= '0';
-                        rd_wait <= 0;
-                        action <= A_SCAN;
-                    end if;
+					if x >= HUD_X and x < HUD_X + 7 * 85 and y >= HUD_Y and y < HUD_Y + 15 then
+						sx := x - HUD_X;
+						-- which slot (0-6), and x inside it
+						if sx < 85 then     item_idx := 0; item_x := sx;
+						elsif sx < 170 then item_idx := 1; item_x := sx - 85;
+						elsif sx < 255 then item_idx := 2; item_x := sx - 170;
+						elsif sx < 340 then item_idx := 3; item_x := sx - 255;
+						elsif sx < 425 then item_idx := 4; item_x := sx - 340;
+						elsif sx < 510 then item_idx := 5; item_x := sx - 425;
+						else                item_idx := 6; item_x := sx - 510;
+						end if;
 
-                when A_MOVE =>
-                    if can_move(blk, dug, flg, key_count > 0) then
-                        player_x <= tgt_x;
-                        player_y <= tgt_y;
-                        game_state(tgt) <= '1'; -- update block at new location
-                        case blk is
-                            when Gold =>
-                                if gold_count < 10 then gold_count <= gold_count + 1; end if;
-                                write_tgt(Empty, flg); -- picked up
-                            when Pickaxe =>
-                                if pickaxe_count < 10 then pickaxe_count <= pickaxe_count + 1; end if;
-                                write_tgt(Empty, flg);
-                            when TNT =>
-                                if tnt_count < 10 then tnt_count <= tnt_count + 1; end if;
-                                write_tgt(Empty, flg);
-                            when Lives =>
-                                if lives_count < 10 then lives_count <= lives_count + 1; end if;
-                                write_tgt(Empty, flg);
-                            when Shield =>
-                                if shield_count < 10 then shield_count <= shield_count + 1; end if;
-                                write_tgt(Empty, flg);
-                            when Key =>
-                                if key_count < 10 then key_count <= key_count + 1; end if;
-                                write_tgt(Empty, flg);
-                            when Door | Tunnel =>
-                                -- the way out: a door uses up a key
-                                if blk = Door then
-                                    key_count <= key_count - 1;
-                                end if;
-                                if cur_level = NUM_LEVELS-1 then
-                                    won <= '1';                 -- that was the last level
-                                else
-                                    cur_level <= cur_level + 1; -- on to the next level,
-                                    need_load <= '1';           -- with the inventory
-                                    keep_inv <= '1';
-                                end if;
-                            when others =>
-                                null;
-                        end case;
-                    end if;
-                    action <= A_NONE;
+						case item_idx is
+							when 0 => sprite_id := GOLD_SPRITE;    count_val := gold_count;
+							when 1 => sprite_id := SHIELD_SPRITE;  count_val := shield_count;
+							when 2 => sprite_id := TNT_SPRITE;     count_val := tnt_count;
+							when 3 => sprite_id := PICKAXE_SPRITE; count_val := pickaxe_count;
+							when 4 => sprite_id := LIFE_SPRITE;    count_val := lives_count;
+							when 5 => sprite_id := KEY_SPRITE;     count_val := key_count;
+							when others => sprite_id := FLAG_SPRITE; count_val := flags_left;  -- flags you can still place
+						end case;
 
-                when A_PICKAXE =>
-                    if pickaxe_count > 0 and dug = '0' and flg = '0' and blk = Boulder then
-                        game_state(tgt) <= '1'; -- pickaxe that boulder
-                        pickaxe_count <= pickaxe_count - 1; -- lose a pickaxe
-                        mine <= '1';
-                    end if;
-                    action <= A_NONE;
+						if item_x < 15 then
+							-- the 15x15 icon, on the brown bar
+							use_sprite := true;
+							sprite_x := item_x;
+							sprite_y := y - HUD_Y;
+							bg := SPRITE_PALETTE(7);
+						elsif item_x >= 20 and item_x < 35 then
+							-- tens digit of the count
+							if big_char_on(digit_char(count_val / 10), item_x - 20, y - HUD_Y) then
+								solid := SPRITE_PALETTE(10);
+							end if;
+						elsif item_x >= 35 and item_x < 50 then
+							-- ones digit of the count
+							if big_char_on(digit_char(count_val mod 10), item_x - 35, y - HUD_Y) then
+								solid := SPRITE_PALETTE(10);
+							end if;
+						end if;
+					end if;
 
-                when A_SHOVEL =>
-                    -- a flagged tile is protected: take the flag off first to dig it
-                    if dug = '0' and flg = '0' and (blk = Bomb or blk = Empty) then
-                        game_state(tgt) <= '1'; -- uncover
-                        mine <= '1';            -- and flood fill from it
-                    end if;
-                    if dug = '0' and flg = '0' and blk = Bomb then
-                        if lives_count > 0 then -- a spare life saves you
-                            lives_count <= lives_count - 1;
-                        else
-                            dead <= '1';
-                        end if;
-                    end if;
-                    -- a monster: dig it up (it wakes up), or hit it
-                    if flg = '0' and blk = Monster then
-                        if dug = '0' then
-                            game_state(tgt) <= '1';     -- uncovered: now it's awake
-                            write_hp(MONSTER_HP);
-                        elsif hp > 1 then
-                            write_hp(hp - 1);           -- hit
-                        else
-                            -- defeated: its tile turns to floor
-                            ram_we <= '1';
-                            ram_wr_addr <= tgt;
-                            ram_din <= "000" & ram_dout(7 downto 4) & block_code(Empty);
-                        end if;
-                    end if;
-                    action <= A_NONE;
+				elsif (x < GRID_START_X) or (x >= GRID_START_X + MAP_W * SPRITE_SIZE) or
+				      (y < GRID_START_Y) or (y >= GRID_START_Y + MAP_H * SPRITE_SIZE) then
+					----------------------------------------------------------
+					-- Gray border (and, under the map, the button tester and
+					-- GAME OVER)
+					----------------------------------------------------------
+					solid := x"888";
 
-                when A_FLAG =>
-                    -- put a flag on the undug tile in front, or take it off
-                    if dug = '0' then
-                        if flg = '1' then
-                            write_tgt(blk, '0');           -- take the flag back
-                            if blk = Empty then
-                                open_tiles(tgt) <= '1';    -- the flood fill may open it again
-                            end if;
-                            flags_left <= flags_left + 1;
-                        elsif flags_left > 0 then
-                            write_tgt(blk, '1');           -- place a flag
-                            open_tiles(tgt) <= '0';        -- the flood fill leaves it closed
-                            flags_left <= flags_left - 1;
-                        end if;                            -- no flags left: nothing happens
-                    end if;
-                    action <= A_NONE;
+					-- button tester (debug)
+					if DEBUG_BUTTONS and y >= DBG_Y and y < DBG_Y + 52 and
+					   x >= DBG_X and x < DBG_X + 10 * 32 then
+						sx := x - DBG_X;
+						cell := sx / 32;           -- which button
+						sx := sx mod 32;           -- x inside its column
+						sy := y - DBG_Y;
+						if sy < 14 then
+							-- label letter (2x font)
+							if font_on(BTN_LABELS(cell + 1), sx / 2, sy / 2) then
+								solid := x"FFF";
+							end if;
+						elsif sy >= 18 and sy < 34 and sx < 16 then
+							-- box: green while the pin is high, dark gray otherwise
+							if btn_p(cell) = '1' then solid := x"0F0"; else solid := x"444"; end if;
+						elsif sy >= 38 then
+							-- how many presses the game registered (0-9, wraps)
+							if font_on(digit_char(press_count(cell)), sx / 2, (sy - 38) / 2) then
+								solid := x"FF0";
+							end if;
+						end if;
+					end if;
 
-                when A_TNT =>
-                    -- one tile of the 3x3 around the player at a time: act on the
-                    -- tile read last, then aim at the next one
-                    if tnt_valid = '1' then
-                        if blk = Monster or blk = Bomb then
-                            write_tgt(Empty, '0'); -- turn bombs and monsters into empty
-                        elsif flg = '1' then
-                            write_tgt(blk, '0');   -- the flag is blown up
-                        end if;
-                        if flg = '1' then
-                            flags_back <= flags_back + 1; -- give it back (the tile is dug now,
-                                                          -- so the flood fill doesn't matter)
-                        end if;
-                        game_state(tgt) <= '1'; -- interact w/ surrounding blocks
-                    end if;
-                    if tnt_k = 9 then
-                        if tnt_valid = '1' and flg = '1' then
-                            flags_left <= flags_left + flags_back + 1;
-                        else
-                            flags_left <= flags_left + flags_back;
-                        end if;
-                        tnt_count <= tnt_count - 1; -- lose 1 tnt
-                        tnt_valid <= '0';
-                        mine <= '1';
-                        action <= A_NONE;
-                    else
-                        nx := player_x + (tnt_k mod 3) - 1;
-                        ny := player_y + (tnt_k / 3) - 1;
-                        if nx >= 0 and nx < MAP_W and ny >= 0 and ny < MAP_H then
-                            aim(nx, ny);
-                            tnt_valid <= '1';
-                        else
-                            tnt_valid <= '0'; -- off the map: skip
-                        end if;
-                        tnt_k <= tnt_k + 1;
-                    end if;
-                when A_SCAN =>
-                    -- the 4 tiles around the player, one at a time (up, down,
-                    -- left, right): check the tile read last, then aim at the next
-                    awake_here := scan_valid = '1' and blk = Monster and dug = '1';
-                    if awake_here then
-                        adj <= '1';
-                    end if;
-                    if scan_k = 4 then
-                        if adj = '1' or awake_here then
-                            get_hit;               -- a monster attacks
-                        end if;
-                        scan_valid <= '0';
-                        action <= A_NONE;
-                    else
-                        nx := player_x;
-                        ny := player_y;
-                        case scan_k is
-                            when 0 => ny := player_y - 1;
-                            when 1 => ny := player_y + 1;
-                            when 2 => nx := player_x - 1;
-                            when others => nx := player_x + 1;
-                        end case;
-                        if nx >= 0 and nx < MAP_W and ny >= 0 and ny < MAP_H then
-                            aim(nx, ny);
-                            scan_valid <= '1';
-                        else
-                            scan_valid <= '0'; -- off the map: skip
-                        end if;
-                        scan_k <= scan_k + 1;
-                    end if;
-            end case;
-            end if;
+					-- LEVEL n, on the right (2x letters, one every 16 pixels)
+					if y >= LEVEL_Y and y < LEVEL_Y + 14 and x >= LEVEL_X and x < LEVEL_X + 7 * 16 then
+						sx := x - LEVEL_X;
+						cell := sx / 16;
+						if cell < 6 then
+							if font_on(LEVEL_TEXT(cell + 1), (sx mod 16) / 2, (y - LEVEL_Y) / 2) then
+								solid := x"FFF";
+							end if;
+						elsif font_on(digit_char(cur_level + 1), (sx mod 16) / 2, (y - LEVEL_Y) / 2) then
+							solid := x"FFF";
+						end if;
+					end if;
 
-            start <= mine;   -- one-clock pulse: start the flood fill
+					-- YOU WIN in green, where GAME OVER would go, after the last level
+					if won = '1' and y >= GAME_OVER_Y and y < GAME_OVER_Y + 14 and
+					   x >= GAME_OVER_X and x < GAME_OVER_X + 9 * 16 then
+						sx := x - GAME_OVER_X;
+						if font_on(WIN_TEXT(sx / 16 + 1), (sx mod 16) / 2, (y - GAME_OVER_Y) / 2) then
+							solid := x"0F0";
+						end if;
+					end if;
 
-            -- start loading the level: start position, only the start tile dug,
-            -- no flags, empty inventory; the map is copied in over the next
-            -- 672 clocks. No flood fill: the player starts by digging.
-            if need_load = '1' then
-                player_x <= level_start_x(cur_level);
-                player_y <= level_start_y(cur_level);
-                player_dir <= Right;
-                game_state <= (others => '0');
-                game_state(level_start_y(cur_level) * MAP_W + level_start_x(cur_level)) <= '1';
-                if keep_inv = '0' then   -- a fresh start (not just the next level)
-                    tnt_count <= 0; pickaxe_count <= 0; lives_count <= 0;
-                    shield_count <= 0; key_count <= 0; gold_count <= 0;
-                end if;
-                keep_inv <= '0';
-                flags_left <= MINES(cur_level);
-                action <= A_NONE;
-                dead <= '0';
-                won <= '0';
-                atk_timer <= 0;
-                atk_due <= '0';
-                hurt_timer <= 0;
-                pend <= (others => '0');
-                need_load <= '0';
-                loading <= '1';
-                load_i <= 0;
-                mine <= '0';
-            end if;
-        end if;
-    end process;
+					-- GAME OVER in red under the map once the player has died
+					if dead = '1' and y >= GAME_OVER_Y and y < GAME_OVER_Y + 14 and
+					   x >= GAME_OVER_X and x < GAME_OVER_X + 9 * 16 then
+						sx := x - GAME_OVER_X;
+						if font_on(GAME_OVER_TEXT(sx / 16 + 1), (sx mod 16) / 2, (y - GAME_OVER_Y) / 2) then
+							solid := x"F00";
+						end if;
+					end if;
 
-    game_state_o    <= game_state;
-    player_x_o      <= player_x;
-    player_y_o      <= player_y;
-    player_dir_o    <= player_dir;
-    tnt_count_o     <= tnt_count;
-    pickaxe_count_o <= pickaxe_count;
-    lives_count_o   <= lives_count;
-    shield_count_o  <= shield_count;
-    key_count_o     <= key_count;
-    gold_count_o    <= gold_count;
-    digging_o       <= '1' when dig_timer > 0 else '0';
-    dead_o          <= dead;
-    press_o         <= press;
-    flags_left_o    <= flags_left;
-    level_o         <= cur_level;
-    won_o           <= won;
-    hurt_o          <= '1' when hurt_timer > 0 else '0';
-    onoff           <= onoff_s;
+				else
+					----------------------------------------------------------
+					-- the map
+					----------------------------------------------------------
+					sprite_x := sx_1;
+					sprite_y := sy_1;
 
-    --process(clk)
-    --begin
-    --  if rising_edge(clk) then
-    --      if step = '1' then
-    --          case block_types(next_loc) is
-    --              when Gold =>
-    --                  -- logic for collecting gold
-    --                  gold_count <= gold_count + 1;
-    --              when Pickaxe =>
-    --                  -- logic for collecting pickaxe
-    --                  pickaxe_count <= pickaxe_count + 1;
-    --              when TNT =>
-    --                  tnt_count <= tnt_count + 1;
-    --                  -- logic for collecting tnt
-    --              when Lives =>
-    --                  lives_count <= lives_count + 1;
-    --                  -- logic for collecting lives
-    --              when Shield =>
-    --                  shield_count <= shield_count + 1;
-    --                  -- logic for collecting shield
-    --              when Key =>
-    --                  key_count <= key_count + 1;
-    --                  -- logic for collecting key
-    --              when Monster =>
-    --                  -- logic for encountering monster
-    --              when Door =>
-    --                  -- logic for opening door
-    --              when Tunnel =>
-    --                  -- logic for entering tunnel
-    --              when Empty =>
-    --                  -- logic for empty block (do nothing)
-    --              when others =>
-    --          end case;
-    --      end if;
-    --  end if;
-    --end process;
+					if player_1 then
+						-- shoveling (for a moment after the shovel button) or standing
+						case player_dir is
+							when UP =>
+								if digging = '1' then sprite_id := MINER_UP_SHOVEL; else sprite_id := MINER_UP_IDLE; end if;
+							when DOWN =>
+								if digging = '1' then sprite_id := MINER_DOWN_SHOVEL; else sprite_id := MINER_DOWN_IDLE; end if;
+							when RIGHT =>
+								if digging = '1' then sprite_id := MINER_RIGHT_SHOVEL; else sprite_id := MINER_RIGHT_IDLE; end if;
+							when LEFT =>
+								-- the right-facing sprites, mirrored
+								if digging = '1' then sprite_id := MINER_RIGHT_SHOVEL; else sprite_id := MINER_RIGHT_IDLE; end if;
+								sprite_x := 14 - sx_1;
+						end case;
+						red_px := hurt = '1';   -- just hit by a monster: flash red
 
-    --process(clk)
-    --begin
-    --  if rising_edge(clk) then
-    --      if tnt = '1' then
-    --          if tnt_count > 0 then
-    --              -- TNT explosion logic
-    --              for i in 0 to 2 loop -- loop over 3x3 square around player
-    --                  for j in 0 to 2 loop
-    --                      if (block_types((player_y + i - 1)*MAP_W + player_x + j - 1) = Monster
-    --                          or block_types((player_y + i - 1)*MAP_W + player_x + j - 1) = Bomb) then
-    --                              block_types((player_y + i - 1)*MAP_W + player_x + j - 1) <= Empty; -- turn bombs and monsters into empty
-    --                      end if;
-    --                      game_state((player_y + i - 1)*MAP_W + player_x + j - 1) <= '1'; -- interact w/ surrounding blocks
-    --                  end loop;
-    --              end loop;
-    --              tnt_count <= tnt_count - 1; -- lose 1 tnt
-    --          end if;
-    --          tnt <= '0';
-    --      end if;
-    --  end if;
-    --end process;
+					-- Bombs and monsters are hidden until dug
+					elsif view_block = Bomb or view_block = Monster then
+						if dug_1 = '1' then sprite_id := block_sprite(view_block);
+						else sprite_id := EMPTY_SPRITE; end if;
 
-    --process(clk) -- if pickaxe is selected
-    --begin
-    --  if rising_edge(clk) then
-    --      if pickaxe = '1' then -- if pickaxe is selected
-    --          if pickaxe_count > 0 then -- if player has enough pickaxes
-    --              -- pickaxe logic
-    --              if (game_state(next_loc) = '0' and block_types(next_loc) = Boulder) then -- if next loc is unvisited and a boulder
-    --                  game_state(next_loc) <= '1'; -- pickaxe that boulder
-    --                  pickaxe_count <= pickaxe_count - 1; -- lose a pickaxe
-    --              end if;
-    --          end if;
-    --          pickaxe <= '0'; --unselect pickaxe
-    --      end if;
-    --  end if;
-    --end process;
+					-- Doors and tunnels are always visible
+					elsif view_block = Door or view_block = Tunnel then
+						sprite_id := block_sprite(view_block);
 
-    --process(clk) -- if shovel is selected
-    --begin
-    --  if rising_edge(clk) then
-    --      if shovel = '1' then -- if shovel is selected
-    --          if (game_state(next_loc) = '0' and (block_types(next_loc) = Bomb or block_types(next_loc) = Empty)) then -- if next loc is unvisited and either a bomb or empty
-    --              game_state(next_loc) <= '1'; -- uncover
-    --          end if;
-    --          shovel <= '0'; --unselect
-    --      end if;
-    --  end if;
-    --end process;
+					-- Empty tiles must be dug before showing the floor/numbers
+					elsif view_block = Empty then
+						if dug_1 = '1' then sprite_id := FLOOR_SPRITE;
+						else sprite_id := EMPTY_SPRITE; end if;
 
-    --process(clk)
-    --begin
-    --  if rising_edge(clk) then
-    --      mine_delay <= shovel or tnt or pickaxe; -- TODO delay this??? done
-    --      mine <= mine_delay;
-    --  end if;
-    --end process;
+					-- Items and other special blocks are visible until dug
+					else
+						if dug_1 = '1' then sprite_id := FLOOR_SPRITE;
+						else sprite_id := block_sprite(view_block); end if;
+					end if;
 
-    --process(clk)
-    --begin 
-    --  if rising_edge(clk) then
-    --      if mine = '1' then
-    --          -- logic for mining a block
-    --          -- specifically, make sure flood fill runs here.
-    --      end if;
-    --  end if;
-    --end process;
+					use_sprite := true;
+					bg := SPRITE_PALETTE(5);  -- the floor color, behind transparent pixels
 
+					-- the bomb count on dug floor tiles (white)
+					if sprite_id = FLOOR_SPRITE and view_count >= 1 and view_count <= 8 then
+						if big_char_on(digit_char(view_count), sx_1, sy_1) then
+							top := true;
+							top_color := SPRITE_PALETTE(2);
+						end if;
+					end if;
 
-    -- disregard this bc its more efficient to do in vga.vhd
-    -- -- generating a frame of red, green, and blue values for each pixel in the frame based on the game state and player position
-    -- process(clk)
-    --  variable screen_idx_start : integer := START_CORNER;
-    --  variable screen_idx_end : integer := START_CORNER;
-    --  variable sprite_idx_start : integer := 0;
-    --  variable sprite_idx_end : integer := 0;
-    --  variable tile_x : integer := 0;
-    --  variable tile_y : integer := 0;
+					-- a flag on an undug tile is drawn on top of it: where the
+					-- flag sprite is transparent, the tile shows through
+					if not player_1 and view_flag = '1' and dug_1 = '0' then
+						flag_px := ROM(FLAG_SPRITE * SPRITE_SIZE * SPRITE_SIZE + sy_1 * SPRITE_SIZE + sx_1);
+						if flag_px /= 0 then
+							top := true;
+							top_color := SPRITE_PALETTE(flag_px);
+						end if;
+					end if;
+				end if;
 
-    -- begin
-    --     if rising_edge(clk) then
-    --         -- set entire board to dark gray
-    --         for i in 0 to NUM_PIXELS-1 loop -- gray background
-    --             red(i*8+7 downto i*8) <= "01010101";
-    --          green(i*8+7 downto i*8) <= "01010101";
-    --          blue(i*8+7 downto i*8) <= "01010101";
-    --         end loop;
-    --         -- logic for generating frame
-    --         for i in 0 to NUM_TILES-1 loop
-    --             -- logic for setting red(i), green(i), blue(i) based on block_types(i) and game_state(i)
-    --          tile_x := i mod 42;
-    --          tile_y := i / 42;
+			elsif start_1 then
+				----------------------------------------------------------
+				-- Start screen, while the game is off (before the start
+				-- button, and after the menu button)
+				----------------------------------------------------------
+				solid := SPRITE_PALETTE(6);  -- dark brown background
 
-    --          for j in 0 to SPRITE_SIZE-1 loop -- for each row in the sprite
-    --              -- TODO. reminder sprite array is 15*15*8-1 downto 0 and screen is 640*480*8-1 downto 0 
-    --              screen_idx_start := START_CORNER + (tile_x*SPRITE_SIZE + (tile_y*SPRITE_SIZE + j)*640)*8;
-    --              screen_idx_end   := screen_idx_start + SPRITE_SIZE*8 - 1;
+				if y < 15 or y >= 465 then
+					-- a row of unmined stone along the top and the bottom
+					sx := x mod 16;
+					if y < 15 then sy := y; else sy := y - 465; end if;
+					if sx < 15 then
+						use_sprite := true;
+						sprite_id := EMPTY_SPRITE;
+						sprite_x := sx;
+						sprite_y := sy;
+						bg := SPRITE_PALETTE(6);
+					else
+						solid := SPRITE_PALETTE(3);  -- dark line between the stones
+					end if;
 
-    --              sprite_idx_start := j*SPRITE_SIZE*8;
-    --              sprite_idx_end   := sprite_idx_start + SPRITE_SIZE*8 - 1;
+				elsif y >= TITLE_Y and y < TITLE_Y + 28 and x >= TITLE_X and x < TITLE_X + 11 * 32 then
+					-- MINESWEEPER: 4x letters (20x28), one every 32 pixels
+					sx := x - TITLE_X;
+					sy := y - TITLE_Y;
+					if font_on(TITLE_TEXT(sx / 32 + 1), (sx mod 32) / 4, sy / 4) then
+						solid := SPRITE_PALETTE(9);  -- yellow
+					end if;
 
-    --                 case(block_types(i)) is
-    --                     when Bomb =>
-    --                         red(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_RED(sprite_idx_end downto sprite_idx_start);
-    --                      green(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_GREEN(sprite_idx_end downto sprite_idx_start);
-    --                      blue(screen_idx_end downto screen_idx_start) <= BOMB_SPRITE_BLUE(sprite_idx_end downto sprite_idx_start);
-    --                     when Empty =>
-    --                         -- set red, green, blue for empty
-    --                     when Gold =>
-    --                         -- set red, green, blue for gold
-    --                     when Pickaxe =>
-    --                         -- set red, green, blue for pickaxe
-    --                     when TNT =>
-    --                         -- set red, green, blue for tnt
-    --                     when Monster =>
-    --                         -- set red, green, blue for monster
-    --                     when Door =>
-    --                         -- set red, green, blue for door
-    --                     when Tunnel =>
-    --                         -- set red, green, blue for tunnel
-    --                     when Unbreakable =>
-    --                         -- set red, green, blue for unbreakable
-    --                     when Boulder =>
-    --                         -- set red, green, blue for boulder
-    --                     when Lives =>
-    --                         -- set red, green, blue for lives
-    --                     when Shield =>
-    --                         -- set red, green, blue for shield
-    --                     when Key =>
-    --                         -- set red, green, blue for key
-    --                 end case;
-    --          end loop;
-    --         end loop;
-    --     end if;
-    -- end process;
+				elsif y >= SUB_Y and y < SUB_Y + 14 and x >= SUB_X and x < SUB_X + 9 * 16 then
+					-- ADVENTURE: 2x letters (10x14), one every 16 pixels
+					sx := x - SUB_X;
+					sy := y - SUB_Y;
+					if font_on(SUB_TEXT(sx / 16 + 1), (sx mod 16) / 2, sy / 2) then
+						solid := SPRITE_PALETTE(5);  -- light gray
+					end if;
 
-end architecture;
+				elsif y >= PICS_Y and y < PICS_Y + 60 and x >= PICS_X and x < PICS_X + 3 * 64 then
+					-- a bomb, the miner and gold, each sprite drawn 4x (60x60)
+					sx := x - PICS_X;
+					sy := y - PICS_Y;
+					cell := sx / 64;
+					if (sx mod 64) / 4 < 15 then
+						case cell is
+							when 0 => sprite_id := BOMB_SPRITE;
+							when 1 => sprite_id := MINER_DOWN_IDLE;
+							when others => sprite_id := GOLD_SPRITE;
+						end case;
+						use_sprite := true;
+						sprite_x := (sx mod 64) / 4;
+						sprite_y := sy / 4;
+						bg := SPRITE_PALETTE(6);
+					end if;
 
-    
+				elsif y >= PRESS_Y and y < PRESS_Y + 14 and x >= PRESS_X and x < PRESS_X + 11 * 16 then
+					-- PRESS START: 2x letters, blinking (on for 32 frames, off for 32)
+					sx := x - PRESS_X;
+					sy := y - PRESS_Y;
+					if frame_count(5) = '0' and font_on(PRESS_TEXT(sx / 16 + 1), (sx mod 16) / 2, sy / 2) then
+						solid := SPRITE_PALETTE(2);  -- white
+					end if;
+				end if;
+			end if;
 
+			use_sprite_2 <= use_sprite;
+			solid_2 <= solid;
+			bg_2 <= bg;
+			top_2 <= top;
+			top_color_2 <= top_color;
+			sprite_id_2 <= sprite_id;   -- to the sprite ROM
+			sprite_x_2 <= sprite_x;
+			sprite_y_2 <= sprite_y;
+			red_2 <= red_px;
+		end if;
+	end process;
+
+	------------------------------------------------------------------
+	-- Stage 3: the sprite ROM is reading; carry the rest along
+	-- Stage 4: the final color
+	------------------------------------------------------------------
+	stage34 : process(clkfx)
+		variable pixval : sprite_color_t;
+	begin
+		if rising_edge(clkfx) then
+			use_sprite_3 <= use_sprite_2;
+			solid_3 <= solid_2;
+			bg_3 <= bg_2;
+			top_3 <= top_2;
+			top_color_3 <= top_color_2;
+			red_3 <= red_2;
+
+			if top_3 then
+				pixval := top_color_3;         -- a flag or a number, on top
+			elsif not use_sprite_3 then
+				pixval := solid_3;
+			elsif pal_idx_3 = 0 then
+				pixval := bg_3;                -- transparent
+			elsif red_3 then
+				pixval := x"F00";              -- the hurt miner, in red
+			else
+				pixval := SPRITE_PALETTE(pal_idx_3);
+			end if;
+
+			-- Output RGB (the top 2 bits of each 4-bit color)
+			red   <= pixval(11 downto 10);
+			green <= pixval(7 downto 6);
+			blue  <= pixval(3 downto 2);
+		end if;
+	end process;
+
+end arch;
