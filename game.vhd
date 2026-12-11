@@ -1,4 +1,5 @@
 -- game entity that inputs buttons and outputs state for vga
+
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;
@@ -20,6 +21,7 @@ entity game is
         view_addr  : in  integer range 0 to NUM_TILES-1;
         view_block : out block_type;
         view_flag  : out std_logic;
+        view_count : out integer range 0 to 15;    -- bombs around that tile
         game_state_o  : out std_logic_vector(NUM_TILES-1 downto 0);
         player_x_o : out integer;
         player_y_o : out integer;
@@ -34,7 +36,9 @@ entity game is
         digging_o: out std_logic := '0'; -- '1' while the shovel animation should show
         dead_o: out std_logic := '0'; -- '1' after the player dies (game over)
         press_o: out std_logic_vector(9 downto 0); -- debug: '1' for one clock per registered press
-        flags_left_o: out integer range 0 to 99 -- flags the player can still place
+        flags_left_o: out integer range 0 to 99; -- flags the player can still place
+        level_o: out integer range 0 to NUM_LEVELS-1; -- the level being played (0 = level 1)
+        won_o: out std_logic -- '1' after finishing the last level
     );
 end game;
 
@@ -44,7 +48,8 @@ architecture arch of game is
             clk : in  std_logic;
             start : in  std_logic;
             revealed_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- game state
-            blocked : in  std_logic_vector(NUM_TILES - 1 downto 0); -- flagged tiles: never opened
+            open_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- may be opened: empty and not flagged
+            zero_in : in  std_logic_vector(NUM_TILES - 1 downto 0); -- empty, no bombs around
             revealed_out : out std_logic_vector(NUM_TILES - 1 downto 0); -- new game state
             done : out std_logic -- '1' when finished
         );
@@ -55,10 +60,18 @@ architecture arch of game is
             clk    : in  std_logic;
             a_addr : in  integer range 0 to NUM_TILES - 1;
             a_we   : in  std_logic;
-            a_din  : in  std_logic_vector(4 downto 0);
-            a_dout : out std_logic_vector(4 downto 0);
+            a_din  : in  std_logic_vector(8 downto 0);
+            a_dout : out std_logic_vector(8 downto 0);
             b_addr : in  integer range 0 to NUM_TILES - 1;
-            b_dout : out std_logic_vector(4 downto 0)
+            b_dout : out std_logic_vector(8 downto 0)
+        );
+    end component;
+
+    component level_rom is
+        port(
+            clk  : in  std_logic;
+            addr : in  integer range 0 to NUM_LEVELS * NUM_TILES - 1;
+            data : out std_logic_vector(7 downto 0)
         );
     end component;
 
@@ -81,19 +94,33 @@ architecture arch of game is
 
     -- flags: you get one per mine in the level. Placing one counts down,
     -- taking one off (or TNT blowing up a flagged tile) gives it back.
-    function count_mines return integer is
-        variable n : integer := 0;
+    type mines_t is array(0 to NUM_LEVELS-1) of integer range 0 to 99;
+    function count_mines return mines_t is
+        variable n : mines_t := (others => 0);
     begin
-        for t in 0 to NUM_TILES-1 loop
-            if level_map(level)(t) = Bomb then n := n + 1; end if;
+        for l in 0 to NUM_LEVELS-1 loop
+            for t in 0 to NUM_TILES-1 loop
+                if level_map(l)(t) = Bomb then n(l) := n(l) + 1; end if;
+            end loop;
         end loop;
         return n;
     end function;
-    constant MINES : integer := count_mines;
-    signal flags_left : integer range 0 to 99 := MINES;
-    -- a copy of the flags (they're also in the map RAM, for the screen): the
-    -- flood fill needs all of them at once, so it doesn't open flagged tiles
-    signal flagged : std_logic_vector(NUM_TILES-1 downto 0) := (others => '0');
+    constant MINES : mines_t := count_mines;   -- mines in each level
+    signal flags_left : integer range 0 to 99 := MINES(0);
+
+    -- levels
+    signal cur_level : integer range 0 to NUM_LEVELS-1 := 0;  -- 0 = level 1
+    signal won       : std_logic := '0';
+    signal keep_inv  : std_logic := '0';   -- loading the next level: keep the inventory
+    signal rom_data  : std_logic_vector(7 downto 0);
+    signal rom_addr  : integer range 0 to NUM_LEVELS * NUM_TILES - 1;
+    -- for the flood fill, which needs every tile at once:
+    --   open_tiles: empty and not flagged (the flood fill may open it)
+    --   zero_tiles: empty with no bombs around (it spreads from there)
+    -- Filled in while the level loads (shifted in, one tile per clock, so
+    -- that costs no extra logic); a flag clears / restores its open bit.
+    signal open_tiles : std_logic_vector(NUM_TILES-1 downto 0) := (others => '0');
+    signal zero_tiles : std_logic_vector(NUM_TILES-1 downto 0) := (others => '0');
 
     -- Every action works on ONE target tile: a button press picks the tile
     -- (the one moved into, dug, flagged, or each tile of the TNT blast) and the
@@ -112,16 +139,17 @@ architecture arch of game is
     signal ram_rd_addr : integer range 0 to NUM_TILES-1 := 0;  -- tile to read
     signal ram_wr_addr : integer range 0 to NUM_TILES-1 := 0;  -- tile to write
     signal ram_we   : std_logic := '0';
-    signal ram_din  : std_logic_vector(4 downto 0) := (others => '0');
+    signal ram_din  : std_logic_vector(8 downto 0) := (others => '0');
     signal ram_addr : integer range 0 to NUM_TILES-1;
-    signal ram_dout : std_logic_vector(4 downto 0);
-    signal view_dout : std_logic_vector(4 downto 0);
+    signal ram_dout : std_logic_vector(8 downto 0);
+    signal view_dout : std_logic_vector(8 downto 0);
 
-    -- level loading: '1' at power-up and when the on/off button is pressed.
-    -- Loading copies the level into the map RAM, one tile per clock.
+    -- level loading: '1' at power-up, when the on/off button is pressed, and
+    -- when the player leaves a level. Loading copies the level from the level
+    -- ROM into the map RAM, one tile per clock.
     signal need_load : std_logic := '1';
     signal loading   : std_logic := '0';
-    signal load_i    : integer range 0 to NUM_TILES-1 := 0;
+    signal load_i    : integer range 0 to NUM_TILES := 0;
 
     -- buttons: synchronized, debounced, and turned into one-clock "press" pulses
     type count_array is array(0 to 9) of integer range 0 to DEBOUNCE_CYCLES;
@@ -134,16 +162,19 @@ architecture arch of game is
     signal dig_timer  : integer range 0 to DIG_CYCLES := 0;
 
     -- can the player move into a tile holding blk? (dug = '1' if it's been
-    -- dug, flag = '1' if it has a flag: flagged tiles are off limits)
-    function can_move(blk : block_type; dug : std_logic; flag : std_logic) return boolean is
+    -- dug, flag = '1' if it has a flag: flagged tiles are off limits,
+    -- have_key: a door needs a key)
+    function can_move(blk : block_type; dug : std_logic; flag : std_logic; have_key : boolean) return boolean is
     begin
         if flag = '1' then
             return false;
         end if;
         case blk is
-            when Lives | Shield | Key | Pickaxe | TNT | Gold =>
+            when Lives | Shield | Key | Pickaxe | TNT | Gold | Tunnel =>
                 return true;
-            when Empty | Monster | Door | Tunnel | Boulder =>
+            when Door =>
+                return have_key;
+            when Empty | Monster | Boulder =>
                 return dug = '1';
             when others =>
                 return false;
@@ -155,7 +186,8 @@ begin
     -- the flood fill opens up the empty area around a dug tile; it runs after
     -- the shovel, the pickaxe and TNT (not at the start: the player digs first)
     flood_fill_inst : flood_fill port map (clk=>clk, start=>start,
-                                           revealed_in=>game_state, blocked=>flagged,
+                                           revealed_in=>game_state,
+                                           open_in=>open_tiles, zero_in=>zero_tiles,
                                            revealed_out=>new_game_state,
                                            done=>flood_done
                                           );
@@ -166,7 +198,12 @@ begin
     map_inst : map_ram port map (clk=>clk, a_addr=>ram_addr, a_we=>ram_we, a_din=>ram_din,
                                  a_dout=>ram_dout, b_addr=>view_addr, b_dout=>view_dout);
     view_block <= code_block(view_dout(3 downto 0));
-    view_flag  <= view_dout(4);
+    view_count <= to_integer(unsigned(view_dout(7 downto 4)));
+    view_flag  <= view_dout(8);
+
+    -- the levels, in block RAM: while loading, read tile load_i of this level
+    rom_addr <= cur_level * NUM_TILES + load_i when load_i < NUM_TILES else cur_level * NUM_TILES;
+    levels_inst : level_rom port map (clk=>clk, addr=>rom_addr, data=>rom_data);
 
     -- debounce: a button only changes state after it has read the same value for
     -- DEBOUNCE_CYCLES clocks in a row; press(i) is '1' for one clock when button i
@@ -228,7 +265,7 @@ begin
         begin
             ram_we <= '1';
             ram_wr_addr <= tgt;
-            ram_din <= f & block_code(b);
+            ram_din <= f & ram_dout(7 downto 4) & block_code(b);  -- the bomb count stays
         end procedure;
     begin
         if rising_edge(clk) then
@@ -241,15 +278,31 @@ begin
             mine <= '0';
             ram_we <= '0';
             blk := code_block(ram_dout(3 downto 0));  -- the target tile, from the RAM
-            flg := ram_dout(4);
+            flg := ram_dout(8);
             dug := game_state(tgt);
 
             if loading = '1' then
-                -- copy the level into the map RAM, one tile per clock (no flags)
-                ram_we <= '1';
-                ram_wr_addr <= load_i;
-                ram_din <= '0' & block_code(level_map(level)(load_i));
-                if load_i = NUM_TILES-1 then
+                -- copy the level from the level ROM into the map RAM, one tile
+                -- per clock (no flags). The ROM answers a clock late, so tile
+                -- load_i-1 is written while tile load_i is being read.
+                if load_i > 0 then
+                    ram_we <= '1';
+                    ram_wr_addr <= load_i - 1;
+                    ram_din <= '0' & rom_data;
+                    -- and the flood fill's masks, shifted in from the top
+                    if rom_data(3 downto 0) = block_code(Empty) then
+                        open_tiles <= '1' & open_tiles(NUM_TILES-1 downto 1);
+                        if rom_data(7 downto 4) = "0000" then
+                            zero_tiles <= '1' & zero_tiles(NUM_TILES-1 downto 1);
+                        else
+                            zero_tiles <= '0' & zero_tiles(NUM_TILES-1 downto 1);
+                        end if;
+                    else
+                        open_tiles <= '0' & open_tiles(NUM_TILES-1 downto 1);
+                        zero_tiles <= '0' & zero_tiles(NUM_TILES-1 downto 1);
+                    end if;
+                end if;
+                if load_i = NUM_TILES then
                     loading <= '0';
                 else
                     load_i <= load_i + 1;
@@ -271,11 +324,13 @@ begin
                         when Right => nx := player_x + 1;
                     end case;
 
-                    if press(0) = '1' then -- on/off button: turn on and start the level fresh
+                    if press(0) = '1' then -- on/off button: turn on and start again from level 1
                         onoff <= '1';
                         need_load <= '1';
-                    elsif dead = '1' then
-                        null; -- game over: every button except on/off (restart) is ignored
+                        cur_level <= 0;
+                        keep_inv <= '0';
+                    elsif dead = '1' or won = '1' then
+                        null; -- game over / won: every button except on/off (restart) is ignored
                     elsif press(1) = '1' then -- menu button
                         onoff <= '0';
                     elsif press(2) = '1' or press(3) = '1' or press(4) = '1' or press(5) = '1' then
@@ -311,7 +366,7 @@ begin
                     end if;
 
                 when A_MOVE =>
-                    if can_move(blk, dug, flg) then
+                    if can_move(blk, dug, flg, key_count > 0) then
                         player_x <= tgt_x;
                         player_y <= tgt_y;
                         game_state(tgt) <= '1'; -- update block at new location
@@ -340,8 +395,20 @@ begin
                                 else
                                     dead <= '1';
                                 end if;
+                            when Door | Tunnel =>
+                                -- the way out: a door uses up a key
+                                if blk = Door then
+                                    key_count <= key_count - 1;
+                                end if;
+                                if cur_level = NUM_LEVELS-1 then
+                                    won <= '1';                 -- that was the last level
+                                else
+                                    cur_level <= cur_level + 1; -- on to the next level,
+                                    need_load <= '1';           -- with the inventory
+                                    keep_inv <= '1';
+                                end if;
                             when others =>
-                                -- Door, Tunnel: TODO
+                                null;
                         end case;
                     end if;
                     action <= A_NONE;
@@ -374,11 +441,13 @@ begin
                     if dug = '0' then
                         if flg = '1' then
                             write_tgt(blk, '0');           -- take the flag back
-                            flagged(tgt) <= '0';
+                            if blk = Empty then
+                                open_tiles(tgt) <= '1';    -- the flood fill may open it again
+                            end if;
                             flags_left <= flags_left + 1;
                         elsif flags_left > 0 then
                             write_tgt(blk, '1');           -- place a flag
-                            flagged(tgt) <= '1';
+                            open_tiles(tgt) <= '0';        -- the flood fill leaves it closed
                             flags_left <= flags_left - 1;
                         end if;                            -- no flags left: nothing happens
                     end if;
@@ -394,8 +463,8 @@ begin
                             write_tgt(blk, '0');   -- the flag is blown up
                         end if;
                         if flg = '1' then
-                            flags_back <= flags_back + 1; -- give it back
-                            flagged(tgt) <= '0';
+                            flags_back <= flags_back + 1; -- give it back (the tile is dug now,
+                                                          -- so the flood fill doesn't matter)
                         end if;
                         game_state(tgt) <= '1'; -- interact w/ surrounding blocks
                     end if;
@@ -429,17 +498,20 @@ begin
             -- no flags, empty inventory; the map is copied in over the next
             -- 672 clocks. No flood fill: the player starts by digging.
             if need_load = '1' then
-                player_x <= level_start_x(level);
-                player_y <= level_start_y(level);
+                player_x <= level_start_x(cur_level);
+                player_y <= level_start_y(cur_level);
                 player_dir <= Right;
                 game_state <= (others => '0');
-                game_state(level_start_y(level) * MAP_W + level_start_x(level)) <= '1';
-                tnt_count <= 0; pickaxe_count <= 0; lives_count <= 0;
-                shield_count <= 0; key_count <= 0; gold_count <= 0;
-                flags_left <= MINES;
-                flagged <= (others => '0');
+                game_state(level_start_y(cur_level) * MAP_W + level_start_x(cur_level)) <= '1';
+                if keep_inv = '0' then   -- a fresh start (not just the next level)
+                    tnt_count <= 0; pickaxe_count <= 0; lives_count <= 0;
+                    shield_count <= 0; key_count <= 0; gold_count <= 0;
+                end if;
+                keep_inv <= '0';
+                flags_left <= MINES(cur_level);
                 action <= A_NONE;
                 dead <= '0';
+                won <= '0';
                 need_load <= '0';
                 loading <= '1';
                 load_i <= 0;
@@ -462,6 +534,8 @@ begin
     dead_o          <= dead;
     press_o         <= press;
     flags_left_o    <= flags_left;
+    level_o         <= cur_level;
+    won_o           <= won;
 
     --process(clk)
     --begin
