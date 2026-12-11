@@ -98,7 +98,7 @@ architecture arch of game is
     signal dead : std_logic := '0';
     signal start : std_logic := '0';
     signal flood_done : std_logic := '0';
-    signal flood_done_d : std_logic := '0';
+    signal flood_done_d : std_logic := '0';'
 
     -- flags: you get one per mine in the level. Placing one counts down,
     -- taking one off (or TNT blowing up a flagged tile) gives it back.
@@ -327,18 +327,20 @@ begin
             p := pend or press;       -- new presses, plus any still waiting
             pend <= p;                -- (cleared below once they're handled)
 
-            if hurt_timer > 0 then
-                hurt_timer <= hurt_timer - 1;
-            end if;
+            atk_due <= '1';
+
+            -- if hurt_timer > 0 then
+            --    hurt_timer <= hurt_timer - 1;
+            --end if;
             -- the monsters' clock: time to attack once every ATTACK_CYCLES
-            if onoff_s = '1' and loading = '0' and dead = '0' and won = '0' then
-                if atk_timer >= ATTACK_CYCLES - 1 then
-                    atk_timer <= 0;
-                    atk_due <= '1';
-                else
-                    atk_timer <= atk_timer + 1;
-                end if;
-            end if;
+            --if onoff_s = '1' and loading = '0' and dead = '0' and won = '0' then
+            --     if atk_timer >= ATTACK_CYCLES - 1 then
+            --         atk_timer <= 0;
+            --         atk_due <= '1';
+            --     else
+            --         atk_timer <= atk_timer + 1;
+            --     end if;
+            -- end if;
             dug := game_state(tgt);
 
             if loading = '1' then
