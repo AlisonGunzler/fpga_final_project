@@ -305,6 +305,7 @@ begin
                         end if;
                     when Door =>
                         -- logic for opening door
+                        onoff <= '1'; -- for now just turn off
                     when Tunnel =>
                         -- logic for entering tunnel
                     when Empty =>
