@@ -47,6 +47,13 @@ architecture arch of vga is
     signal gold_count : integer range 0 to 10;
 	signal onoff : std_logic;
 	signal digging : std_logic; -- '1' while the shovel animation shows
+	signal dead : std_logic; -- '1' after the player dies: show GAME OVER
+
+	-- where GAME OVER goes: the gray area under the map, centered; one
+	-- 15x15 cell per letter (the same 2x font as the numbers)
+	constant GAME_OVER_TEXT : string(1 to 9) := "GAME OVER";
+	constant GAME_OVER_X : integer := 320 - (9 * 15) / 2;
+	constant GAME_OVER_Y : integer := 320;
 
     component game is
         port(
@@ -65,7 +72,8 @@ architecture arch of vga is
             key_count_o    : out integer range 0 to 10;
             gold_count_o   : out integer range 0 to 10;
 			onoff		 : out std_logic;
-			digging_o	 : out std_logic
+			digging_o	 : out std_logic;
+			dead_o		 : out std_logic
         );
     end component;
 
@@ -88,7 +96,8 @@ begin
 		key_count_o     => key_count,
 		gold_count_o    => gold_count,
 		onoff 		  => onoff,
-		digging_o       => digging
+		digging_o       => digging,
+		dead_o          => dead
 	);
 
 	tx<='1';
@@ -237,7 +246,7 @@ begin
         blocks, gs, fs,
         player_x, player_y, player_dir,
         tnt_count, pickaxe_count, lives_count,
-        shield_count, key_count, gold_count, digging)
+        shield_count, key_count, gold_count, digging, dead)
 		variable x, y : integer;
 		variable tile_x, tile_y : integer;
 		variable idx : integer;
@@ -343,6 +352,17 @@ begin
 				red   <= "10";
 				green <= "10";
 				blue  <= "10"; -- TODO make this textured
+
+				-- GAME OVER in red under the map once the player has died
+				if dead = '1' and y >= GAME_OVER_Y and y < GAME_OVER_Y + 15 and
+				   x >= GAME_OVER_X and x < GAME_OVER_X + 9 * 15 then
+					if big_char_on(GAME_OVER_TEXT((x - GAME_OVER_X) / 15 + 1),
+					               (x - GAME_OVER_X) mod 15, y - GAME_OVER_Y) then
+						red   <= "11";
+						green <= "00";
+						blue  <= "00";
+					end if;
+				end if;
 
 			else
 				-- Find tile coordinates
