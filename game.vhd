@@ -37,12 +37,12 @@ entity game is
         lives_count_o: out integer range 0 to 10 := 0; -- inventory
         shield_count_o: out integer range 0 to 10 := 0; -- inventory
         key_count_o: out integer range 0 to 10 := 0; --inventory
-        gold_count_o: out integer range 0 to 10 := 0; --inventory
+        gold_count_o: out integer range 0 to 99 := 0; --inventory
         onoff: out std_logic := '0';
         digging_o: out std_logic := '0'; -- '1' while the shovel animation should show
         dead_o: out std_logic := '0'; -- '1' after the player dies (game over)
         press_o: out std_logic_vector(9 downto 0); -- debug: '1' for one clock per registered press
-        flags_left_o: out integer range 0 to 99; -- flags the player can still place
+        flags_left_o: out integer range 0 to 999; -- flags the player can still place
         level_o: out integer range 0 to NUM_LEVELS-1; -- the level being played (0 = level 1)
         won_o: out std_logic; -- '1' after finishing the last level
         hurt_o: out std_logic -- '1' for a moment after a monster hits the player
@@ -92,7 +92,7 @@ architecture arch of game is
     signal lives_count: integer range 0 to 10 := 0; -- inventory
     signal shield_count: integer range 0 to 10 := 0; -- inventory
     signal key_count: integer range 0 to 10 := 0; --inventory
-    signal gold_count: integer range 0 to 10 := 0; --inventory
+    signal gold_count: integer range 0 to 99 := 0; --inventory
     signal onoff_s : std_logic := '0'; -- the game is on (the onoff output)
     signal mine: std_logic := '0'; -- start the flood fill next clock
     signal dead : std_logic := '0';
@@ -102,7 +102,7 @@ architecture arch of game is
 
     -- flags: you get one per mine in the level. Placing one counts down,
     -- taking one off (or TNT blowing up a flagged tile) gives it back.
-    type mines_t is array(0 to NUM_LEVELS-1) of integer range 0 to 99;
+    type mines_t is array(0 to NUM_LEVELS-1) of integer range 0 to 999;
     function count_mines return mines_t is
         variable n : mines_t := (others => 0);
     begin
@@ -114,7 +114,7 @@ architecture arch of game is
         return n;
     end function;
     constant MINES : mines_t := count_mines;   -- mines in each level
-    signal flags_left : integer range 0 to 99 := MINES(0);
+    signal flags_left : integer range 0 to 999 := MINES(0);
 
     -- levels
     signal cur_level : integer range 0 to NUM_LEVELS-1 := 0;  -- 0 = level 1
@@ -442,7 +442,7 @@ begin
                         game_state(tgt) <= '1'; -- update block at new location
                         case blk is
                             when Gold =>
-                                if gold_count < 10 then gold_count <= gold_count + 1; end if;
+                                if gold_count < 99 then gold_count <= gold_count + 1; end if;
                                 write_tgt(Empty, flg); -- picked up
                             when Pickaxe =>
                                 if pickaxe_count < 10 then pickaxe_count <= pickaxe_count + 1; end if;
