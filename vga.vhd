@@ -73,39 +73,31 @@ architecture arch of vga is
     signal lives_count : integer range 0 to 10;
     signal shield_count : integer range 0 to 10;
     signal key_count : integer range 0 to 10;
-    signal gold_count : integer range 0 to 10;
+    signal gold_count : integer range 0 to 99;
 	signal onoff : std_logic;
 	signal digging : std_logic; -- '1' while the shovel animation shows
 	signal dead : std_logic; -- '1' after the player dies: show GAME OVER
-	signal flags_left : integer range 0 to 99; -- flags the player can still place
+	signal flags_left : integer range 0 to 999; -- flags the player can still place
 	signal cur_level : integer range 0 to NUM_LEVELS-1; -- the level being played (0 = level 1)
 	signal won : std_logic; -- '1' after finishing the last level: show YOU WIN
 	signal hurt : std_logic; -- '1' for a moment after a monster hits: the miner flashes red
 
-	-- LEVEL n: in the gray area under the map, on the right
+	-- the gray strip between the map and the inventory bar: its text row
+	constant STRIP_Y : integer := GRID_START_Y + MAP_H * SPRITE_SIZE + 5;
+
+	-- LEVEL n: in the gray strip under the map, on the right
 	constant LEVEL_TEXT : string(1 to 6) := "LEVEL ";
 	constant LEVEL_X : integer := 500;
-	constant LEVEL_Y : integer := 260;
+	constant LEVEL_Y : integer := STRIP_Y;
 	constant WIN_TEXT : string(1 to 9) := " YOU WIN ";
 
-	-- GAME OVER: in the gray area under the map, centered, 2x letters
-	-- (10x14), one every 16 pixels
+	-- The gray strip between the map and the inventory bar (24 pixels):
+	-- LEVEL n on the right, and GAME OVER / YOU WIN in the middle.
+	-- 2x letters (10x14), one every 16 pixels.
 	constant GAME_OVER_TEXT : string(1 to 9) := "GAME OVER";
 	constant GAME_OVER_X : integer := 320 - (9 * 16) / 2;
-	constant GAME_OVER_Y : integer := 320;
+	constant GAME_OVER_Y : integer := STRIP_Y;
 
-	-- Button tester (debug), in the gray area under the map. For each button:
-	-- a label, a box that's green while the FPGA sees the pin high, and a
-	-- digit that counts the presses the game registered (after debouncing).
-	-- (The box is green while the button is pressed.)
-	-- Set DEBUG_BUTTONS to false to hide it.
-	constant DEBUG_BUTTONS : boolean := true;
-	constant BTN_LABELS : string(1 to 10) := "OMUDLRTPSF";  -- on/off, menu, up, down, left, right, tnt, pickaxe, shovel, flag
-	constant DBG_X : integer := 16;   -- one column every 32 pixels
-	constant DBG_Y : integer := 260;
-	type press_count_t is array(0 to 9) of integer range 0 to 9;
-	signal press_seen  : std_logic_vector(9 downto 0);
-	signal press_count : press_count_t := (others => 0);
 
     -- start screen (shown while the game is off). Sizes are powers of two so
     -- finding the letter / pixel needs no dividers, only bit shifts.
@@ -182,12 +174,12 @@ architecture arch of vga is
             lives_count_o  : out integer range 0 to 10;
             shield_count_o : out integer range 0 to 10;
             key_count_o    : out integer range 0 to 10;
-            gold_count_o   : out integer range 0 to 10;
+            gold_count_o   : out integer range 0 to 99;
 			onoff		 : out std_logic;
 			digging_o	 : out std_logic;
 			dead_o		 : out std_logic;
 			press_o		 : out std_logic_vector(9 downto 0);
-			flags_left_o	 : out integer range 0 to 99;
+			flags_left_o	 : out integer range 0 to 999;
 			level_o		 : out integer range 0 to NUM_LEVELS-1;
 			won_o		 : out std_logic;
 			hurt_o		 : out std_logic
@@ -227,7 +219,7 @@ begin
 		onoff           => onoff,
 		digging_o       => digging,
 		dead_o          => dead,
-		press_o         => press_seen,
+		press_o         => open,
 		flags_left_o    => flags_left,
 		level_o         => cur_level,
 		won_o           => won,
@@ -382,13 +374,6 @@ begin
 				end if;
 			end if;
 
-			-- button tester: count each registered press (0-9, then 0 again)
-			for i in 0 to 9 loop
-				if press_seen(i) = '1' then
-					if press_count(i) = 9 then press_count(i) <= 0;
-					else press_count(i) <= press_count(i) + 1; end if;
-				end if;
-			end loop;
 
 			-- Sync, blank and frame
 			if (hcount>=to_unsigned(656,10)) and
@@ -459,7 +444,7 @@ begin
 		variable sprite_id   : integer range 0 to NUM_SPRITES - 1;
 		variable sprite_x    : integer range 0 to 14;
 		variable sprite_y    : integer range 0 to 14;
-		variable count_val   : integer range 0 to 99;
+		variable count_val   : integer range 0 to 999;
 		variable use_sprite  : boolean;
 		variable top         : boolean;
 		variable top_color   : sprite_color_t;
@@ -518,13 +503,26 @@ begin
 							sprite_y := y - HUD_Y;
 							bg := SPRITE_PALETTE(7);
 						elsif item_x >= 20 and item_x < 35 then
-							-- tens digit of the count
-							if big_char_on(digit_char(count_val / 10), item_x - 20, y - HUD_Y) then
+							-- first digit: hundreds for the flags (they can pass 99), tens otherwise
+							if item_idx = 6 then
+								if big_char_on(digit_char(count_val / 100), item_x - 20, y - HUD_Y) then
+									solid := SPRITE_PALETTE(10);
+								end if;
+							elsif big_char_on(digit_char((count_val / 10) mod 10), item_x - 20, y - HUD_Y) then
 								solid := SPRITE_PALETTE(10);
 							end if;
 						elsif item_x >= 35 and item_x < 50 then
-							-- ones digit of the count
-							if big_char_on(digit_char(count_val mod 10), item_x - 35, y - HUD_Y) then
+							-- second digit: tens for the flags, ones otherwise
+							if item_idx = 6 then
+								if big_char_on(digit_char((count_val / 10) mod 10), item_x - 35, y - HUD_Y) then
+									solid := SPRITE_PALETTE(10);
+								end if;
+							elsif big_char_on(digit_char(count_val mod 10), item_x - 35, y - HUD_Y) then
+								solid := SPRITE_PALETTE(10);
+							end if;
+						elsif item_x >= 50 and item_x < 65 and item_idx = 6 then
+							-- third digit: ones, flags only
+							if big_char_on(digit_char(count_val mod 10), item_x - 50, y - HUD_Y) then
 								solid := SPRITE_PALETTE(10);
 							end if;
 						end if;
@@ -533,33 +531,10 @@ begin
 				elsif (x < GRID_START_X) or (x >= GRID_START_X + MAP_W * SPRITE_SIZE) or
 				      (y < GRID_START_Y) or (y >= GRID_START_Y + MAP_H * SPRITE_SIZE) then
 					----------------------------------------------------------
-					-- Gray border (and, under the map, the button tester and
-					-- GAME OVER)
+					-- Gray border (and, under the map, LEVEL n and GAME OVER /
+					-- YOU WIN)
 					----------------------------------------------------------
 					solid := x"888";
-
-					-- button tester (debug)
-					if DEBUG_BUTTONS and y >= DBG_Y and y < DBG_Y + 52 and
-					   x >= DBG_X and x < DBG_X + 10 * 32 then
-						sx := x - DBG_X;
-						cell := sx / 32;           -- which button
-						sx := sx mod 32;           -- x inside its column
-						sy := y - DBG_Y;
-						if sy < 14 then
-							-- label letter (2x font)
-							if font_on(BTN_LABELS(cell + 1), sx / 2, sy / 2) then
-								solid := x"FFF";
-							end if;
-						elsif sy >= 18 and sy < 34 and sx < 16 then
-							-- box: green while the pin is high, dark gray otherwise
-							if btn_p(cell) = '1' then solid := x"0F0"; else solid := x"444"; end if;
-						elsif sy >= 38 then
-							-- how many presses the game registered (0-9, wraps)
-							if font_on(digit_char(press_count(cell)), sx / 2, (sy - 38) / 2) then
-								solid := x"FF0";
-							end if;
-						end if;
-					end if;
 
 					-- LEVEL n, on the right (2x letters, one every 16 pixels)
 					if y >= LEVEL_Y and y < LEVEL_Y + 14 and x >= LEVEL_X and x < LEVEL_X + 7 * 16 then
