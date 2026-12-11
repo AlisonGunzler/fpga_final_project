@@ -8,7 +8,7 @@ map_ram.vhd - Implements block RAM storage , as the FPGA's distributed RAM is fu
 
 sprite_rom.vhd - Retrieves a sprite from block RAM when needed. 
 
-map_ram.vhd - Retrieves pre-set level maps and bomb locations from block RAM when needed.
+level_rom.vhd - Retrieves pre-set level maps and bomb locations from block RAM when needed.
 
 flood_fill.vhd - Each clock cycle, a hidden empty tile is revealed if one of its 4 neighbors is revealed and has no bombs around it (a "zero" tile). The fill stops once no new blocks can be revealed. 
 
