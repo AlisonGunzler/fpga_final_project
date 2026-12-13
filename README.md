@@ -1,4 +1,5 @@
 # fpga_final_project
+A copy of Microsoft's Minesweeper Adventure Mode, playable on an FPGA/VGA display
 
 game_pkg.vhd - A collection of constants and types shared by the game files. It contains functions to initialize the game and build the bomb array. It also holds the preset levels in ascii form. 
 
